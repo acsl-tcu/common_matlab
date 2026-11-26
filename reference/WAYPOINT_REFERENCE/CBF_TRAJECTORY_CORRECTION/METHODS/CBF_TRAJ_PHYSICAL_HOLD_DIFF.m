@@ -64,7 +64,22 @@ if cbfId==3
     if bounds(1)>bounds(2)
         diag.status='ID3_EMPTY_BASELINE_ENVELOPE';return
     end
+    % Same actuator-only objective as the ACTIVE ID3, not the old tracking map.
+    % The logged nominal center and envelope belong to the completed interval.
     nuBase=min(max(double(c.paperNominalNuRaw),bounds(1)),bounds(2));
+    ac=hlc.cbfConfig;
+    if isfield(c,'paperThrustRateRho') && isfinite(c.paperThrustRateRho)
+        ac.paperThrustRateRho=c.paperThrustRateRho;
+    end
+    % Match the fallback rounding safeguard if the box projection cannot be certified.
+    if ~CBF_REAL_D2T_INPUT_KERNEL(h.T0,h.q0,dt,ac.paperThrustBounds,nuBase)
+        Kbase=CBF_REAL_D2T_INPUT_KERNEL(h.T0,h.q0,dt,ac.paperThrustBounds);
+        nuBase=Kbase.stop;
+        if ~Kbase.ok || ~CBF_REAL_D2T_INPUT_KERNEL(h.T0,h.q0,dt,ac.paperThrustBounds,nuBase)
+            diag.status='ID3_BASELINE_ACTUATOR_UNCERTIFIED';return
+        end
+    end
+    uBase(2:4)=min(ac.paperTorqueBounds(:,2),max(ac.paperTorqueBounds(:,1),raw(2:4)));
     applied=[h.T0;u(2:4)];
     uBase=[h.T0;uBase(2:4)];
     diag.T0=h.T0;diag.Tdot0=h.q0;diag.TddotApplied=h.nu;
@@ -145,11 +160,14 @@ try
         yb=xB;tbEnd=[diag.TendBaseline;diag.TdotEndBaseline];
         if cbfId~=3,tbEnd=[uBase(1);0];end
     else
-        [yb,tbEnd]=baseline_step(xb,tb,rawB,P,dt,nSub,cbfId,hlc.cbfConfig);
+        ac=hlc.cbfConfig;
+        if cbfId==3 && isfield(c,'paperThrustRateRho') && isfinite(c.paperThrustRateRho)
+            ac.paperThrustRateRho=c.paperThrustRateRho;
+        end
+        [yb,tbEnd]=baseline_step(xb,tb,rawB,P,dt,nSub,cbfId,ac);
     end
     diag.comparisonStarted=isempty(comparison);
-    % Reject a comparison outside its configured diagnostic domain;
-    % never clip its output and never retain a divergent velocity.
+    % Keep mathematical/model validity checks; no arbitrary offset cap.
     diag.comparisonRaw=rawB;
     if any(~isfinite(rawB)) || any(rawB<[0;-1;-1;-1]-1e-8 | rawB>[20;1;1;1]+1e-8)
         error('CBFTraj:ComparisonRawOutsideBox','ComparisonRawOutsideBox');
@@ -164,7 +182,7 @@ try
     pv=xA(8:13)-yb(8:13);
     diag.modelActual=xA;diag.modelNominal=yb;diag.modelOffsetPV=pv;
     diag.comparisonThrustEnd=tbEnd;
-    if any(~isfinite([pv;tbEnd])) || norm(pv(1:3),Inf)>5 || norm(pv(4:6),Inf)>5
+    if ~isreal([pv;tbEnd]) || any(~isfinite([pv;tbEnd]))
         error('CBFTraj:ComparisonDomain','ComparisonDomain');
     end
     nextComparison=struct('actual',xA,'nominal',yb,'thrust',tbEnd);

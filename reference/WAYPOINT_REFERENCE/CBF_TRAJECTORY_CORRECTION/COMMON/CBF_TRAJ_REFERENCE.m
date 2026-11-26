@@ -101,7 +101,13 @@ classdef CBF_TRAJ_REFERENCE < handle
             % The pure update is independently testable without live HLC.
             st=struct('mode',obj.mode,'correction',obj.correction, ...
                 'center',obj.center,'anchor',obj.anchor,'quietCount',obj.quietCount);
-            [st,status,keepComparison]=CBF_TRAJ_CORRECTION_STEP(st,prev,obj.correctionTransition);
+            usePVZ=obj.cfg.cbfId==3;
+            if usePVZ && isfield(obj.cfg.hlc.cbfConfig,'paperTrajectoryPVZ')
+                flag=obj.cfg.hlc.cbfConfig.paperTrajectoryPVZ;
+                assert(isscalar(flag)&&ismember(flag,[0,1]),'CBFTraj:PVZFlag','Invalid paperTrajectoryPVZ');
+                usePVZ=logical(flag);
+            end
+            [st,status,keepComparison]=CBF_TRAJ_CORRECTION_STEP(st,prev,obj.correctionTransition,usePVZ);
             obj.mode=st.mode;obj.correction=st.correction;obj.center=st.center;
             obj.anchor=st.anchor;obj.quietCount=st.quietCount;
             if keepComparison,obj.comparison=nextComparison;else,obj.comparison=[];end
@@ -158,7 +164,7 @@ out.cbfTraj=struct('time',t,'sourceIntervalStart',fromTime,'sourceIntervalEnd',t
     'interSampleContinuityRequired',false,'safetyCertified',false, ...
     'phase',cha,'enabled',true,'beforeXd',before,'afterXd',after, ...
     'referenceMethod',obj.cfg.referenceMethod,'referenceProbe',probe, ...
-    'correctionRevision',38,'elapsedMs',1000*toc(started));
+    'correctionRevision',69,'elapsedMs',1000*toc(started));
 if strcmp(cha,'f')
     wp=obj.cfg.waypointRef;
     out.cbfTraj.governorRate=wp.rateState(6);

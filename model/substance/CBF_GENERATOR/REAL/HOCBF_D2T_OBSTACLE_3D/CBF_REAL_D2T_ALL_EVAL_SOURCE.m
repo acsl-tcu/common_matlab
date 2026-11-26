@@ -21,14 +21,16 @@ Dp=zeros(3,3);DL=Dp;for j=1:3
     Dp(:,j)=cross(-(double(j==1)*cross(p(:,1),e)+y(20)*cross(p(:,1),Db(:,j)))/(P.m*P.cableL),p(:,1));
     DL(:,j)=p(:,1)*(double(j==1)*dot(p(:,1),e)+y(20)*dot(p(:,1),Db(:,j)))/(P.m+P.mL);
 end
-fractions=G.cableCenterFromLoad;short=G.cableAxisShort;long=G.cableAxisLong;types={'CABLE'};
-if opt.droneSphereEnabled
-    fractions=[fractions,1];short=[short,G.droneSafetyRadius];long=[long,G.droneSafetyRadius];types=[types,{'DRONE_SPHERE'}];
+linked=isfield(opt,'cableObstacleEnabled') && isfield(opt,'offset');
+if ~isfield(opt,'cableObstacleEnabled'),opt.cableObstacleEnabled=true;end
+if ~isfield(opt,'offset'),opt.offset=0;end
+sh=shapes85(P,G,opt);
+shGround=sh;
+if ~linked
+    og=opt;og.cableObstacleEnabled=true;og.droneSphereEnabled=true;og.loadSphereEnabled=true;og.offset=0;
+    shGround=shapes85(P,G,og);shGround=shGround([3 2 1]); % original legacy ground order
 end
-if opt.loadSphereEnabled
-    fractions=[fractions,0];short=[short,G.loadSafetyRadius];long=[long,G.loadSafetyRadius];types=[types,{'LOAD_SPHERE'}];
-end
-assert(all(isfinite([short,long,fractions]))&&all(short>0)&&all(long>=short),'REV55:Geometry');
+fractions=[sh.fraction];short=[sh.short];long=[sh.long];types={sh.type};
 nr=numel(parts)*numel(types);fresh=isempty(plan);
 if fresh,plan=struct('mode',mode,'eta',nan(nr,1),'normal',nan(3,nr));else,assert(strcmp(plan.mode,mode)&&numel(plan.eta)==nr&&isequal(size(plan.normal),[3,nr]),'REV55:Plan');end
 st={};names={};A=zeros(0,3);normals=zeros(3,nr);hT={};k=0;
@@ -74,8 +76,16 @@ if opt.extras
         st=[st,{stages(hc,opt.cableLambda)}];hT=[hT,{hc}];names=[names,{'CABLE_TILT'}];A=[A;-Dp(3,:)];
     end
     if opt.groundEnabled
-        hg=X(10,:);hg(1)=hg(1)-opt.groundZ;hq=hg-P.cableL*p(3,:);
-        st=[st,{stages(hg,opt.groundLambda),stages(hq,opt.groundLambda)}];hT=[hT,{hg,hq}];names=[names,{'GROUND_LOAD','GROUND_BODY'}];A=[A;DL(3,:);DL(3,:)-P.cableL*Dp(3,:)];
+        % Same shape descriptors for obstacle, ground, and rendering.
+        for j=1:numel(shGround)
+            f=shGround(j).fraction; de=shGround(j).long^2-shGround(j).short^2;
+            zg=X(10,:)-f*P.cableL*p(3,:);zg(1)=zg(1)-opt.groundZ;
+            zz=de*mul_series49(p(3,:),p(3,:));zz(1)=zz(1)+shGround(j).short^2;
+            sup=jetsqrt(zz);hground=zg-sup;
+            aa=DL(3,:)-(f*P.cableL+de*p(3,1)/sup(1))*Dp(3,:);
+            st=[st,{stages(hground,opt.groundLambda)}];hT=[hT,{hground}];
+            names=[names,{shGround(j).ground}];A=[A;aa];
+        end
     end
     if opt.tensionEnabled
         [hh,BB]=extra_point51(X,P,struct('groundEnabled',false,'tensionEnabled',true,'tensionMin',opt.tensionMin),DL,Dp,Db);
@@ -86,6 +96,16 @@ last=zeros(numel(st),1);low=[];hs=last;for i=1:numel(st),last(i)=st{i}(end);hs(i
 [tension,~]=extra_point51(X,P,struct('groundEnabled',false,'tensionEnabled',true,'tensionMin',0),DL,Dp,Db);
 out=struct('tensionN',tension{1}(1),'A',A,'b',last-A*w,'last',last,'lower',low,'h',hs,'stages',{st},'hTaylor',{hT},'names',{names},'plan',plan,'normal',normals,'certifiedSampledData',false);
 assert(all(isfinite([A(:);out.b;low(:);normals(:)])),'REV55:Nonfinite');
+% Compact replay geometry: exact evaluated center and Q, never reconstruct from current settings.
+geo=struct('type',{},'center',{},'Q',{},'groundActive',{},'groundZ',{});
+for j=1:numel(sh)
+    c0=X(8:10,1)-sh(j).fraction*P.cableL*p(:,1);
+    Q0=sh(j).short^2*eye(3)+(sh(j).long^2-sh(j).short^2)*(p(:,1)*p(:,1).');
+    geo(end+1)=struct('type',sh(j).type,'center',c0,'Q',Q0, ...
+        'groundActive',logical(opt.extras&&opt.groundEnabled&&any(strcmp(names,sh(j).ground))), ...
+        'groundZ',opt.groundZ); %#ok<AGROW>
+end
+out.geometry=geo;
 end
 function [h,aa,n,ss]=plane_row58(D,Q,Qo,p,delta,DC,Dp,mode,eta,fixedNormal,lambda)
 D0=D(:,1);
@@ -206,3 +226,15 @@ end
 end
 
 
+
+function sh=shapes85(P,G,o)
+ % Order matches obstacle rows. Shape OFF => its ground row OFF.
+ sh=struct('type',{},'fraction',{},'short',{},'long',{},'ground',{});
+ if o.cableObstacleEnabled,sh(end+1)=mk85('CABLE',G.cableCenterFromLoad,G.cableAxisShort,G.cableAxisLong,'GROUND_CABLE');end
+ if o.droneSphereEnabled,sh(end+1)=mk85('DRONE_SPHERE',1,G.droneSafetyRadius,G.droneSafetyRadius,'GROUND_BODY');end
+ if o.loadSphereEnabled
+  validateattributes(o.offset,{'numeric'},{'scalar','real','finite','>=',0,'<',P.cableL});r=G.loadSafetyRadius+o.offset;name='LOAD_SPHERE';if o.offset>0,name='LOAD_PROTECT_SPHERE';end
+  sh(end+1)=mk85(name,o.offset/P.cableL,r,r,'GROUND_LOAD');
+ end
+end
+function s=mk85(t,f,b,a,g),s=struct('type',t,'fraction',f,'short',b,'long',a,'ground',g);end

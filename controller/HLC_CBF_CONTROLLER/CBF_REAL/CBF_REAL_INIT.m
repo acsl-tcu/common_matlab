@@ -91,8 +91,11 @@ switch cbfId
         cfg.paperTorqueBounds=[-1,1;-1,1;-1,1]; % existing physical limits
         cfg.paperControlScale=[100;1;1]; % objective weights ONLY, not bounds
         cfg.paperPlaneMethod='CENTER'; % CENTER / SHAPE / PW / SELECTIVE / FIXED_SHAPE
-        cfg.paperDroneSphereEnabled=true;
-        cfg.paperLoadSphereEnabled=true;
+        cfg.paperDroneSphereEnabled=false;
+        cfg.paperLoadSphereEnabled=false; % master switch: original/offset payload sphere + ground
+        cfg.paperCableObstacleEnabled=true; % cable geometry + corresponding ground
+        cfg.paperLoadSphereOffsetM=0.10; % TEST candidate [m]; 0 = original sphere
+        % Shape switches are independent of body/cable tilt and tension switches.
         cfg.paperBodyTiltEnabled=true;
         cfg.paperBodyTiltMaxDeg=40;
         cfg.paperBodyTiltLambda=[2;2]; % design gains (REV58 trial values)
@@ -111,6 +114,9 @@ switch cbfId
         cfg.paperPhysicalCableRadiusM=0.015;
         cfg.paperStateProjectionLimit=0.005;
         cfg.paperMaxParts=36;
+        % REV69 追加設定
+        cfg.paperThrustRateRho = 0;
+        cfg.paperTrajectoryPVZ = true;
         % Never apply an uncertified fallback on a QP failure.
         cfg.failurePolicy='continueBounded';
     otherwise

@@ -1,4 +1,6 @@
-function [st,status,keepComparison]=CBF_TRAJ_CORRECTION_STEP(st,prev,E)
+function [st,status,keepComparison]=CBF_TRAJ_CORRECTION_STEP(st,prev,E,usePVZ)
+% REV69: optional ID3 PV_Z CARRY. Three-argument callers retain P.
+if nargin<4,usePVZ=false;end
 % REV38 (REV37 D_OUTWARD) pure causal mode/jet update. E is the exact 7th-order homogeneous
 % return transition expm(A*dt). CARRY overwrites the TOTAL original-reference offset;
 % it does not integrate it, filter it or add it twice.
@@ -36,12 +38,10 @@ elseif prev.active || strcmp(prior,'CARRY')
     end
     candidate=pv(1:3);
     st.anchor=zeros(3,1);
-    % Retain REV20's diagnostic domain (not a physical safety constraint).
-    if norm(candidate,Inf)>5 || norm(pv(4:6),Inf)>5
-        st=hold_invalid(st);status='COMPARISON_TARGET_DOMAIN';return
-    end
-    % Preserve all original derivatives of orders 1..6.
+    % No fixed displacement or velocity cap. Use the TOTAL model offset.
+    % XY and orders 2..6 are unchanged. ID3 adds only signed Z velocity.
     st.correction=[candidate,zeros(3,6)];
+    if usePVZ,st.correction(3,2)=pv(6);end
     st.center=candidate;keepComparison=true;
 elseif strcmp(prior,'RETURN')
     % Maintain the same comparison baseline without using its offset for

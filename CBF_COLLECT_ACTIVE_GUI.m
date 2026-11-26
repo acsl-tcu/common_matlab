@@ -5,9 +5,11 @@ function zipPath = CBF_COLLECT_ACTIVE_GUI(action, varargin)
 %   % Run flight, result plots, video and other required GUI callbacks.
 %   zipPath = CBF_COLLECT_ACTIVE_GUI('export');
 % All observed user files are included, regardless of Sim name.
-% mainGUI is archived, but not expanded statically (candidate mode strings).
-% Static dependencies of observed sources are expanded; CBF_GENERATOR is
-% additionally archived in full. No simulation source is changed.
+% mainGUI is archived but its unrelated mode menu is not expanded.
+% Expand direct, named, handle and configurable branch references recursively
+% from observed/explicit source files. ONLY CBF_GENERATOR is copied in full.
+% ExtraRoots are path mappings/search roots, NEVER recursive copy requests.
+% No simulation source is changed.
 % See README_JA.txt. Profiling is not suitable for real-time benchmarks.
 
 if nargin < 1 || isempty(action), action = 'export'; end
@@ -20,10 +22,13 @@ switch lower(char(action))
         fprintf('[CBF EXPORT] Recording started. Run mainGUI and exercise the GUI.\n');
         fprintf('[CBF EXPORT] After all GUI actions: CBF_COLLECT_ACTIVE_GUI(''export'')\n');
         return
+    case 'selftest'
+        cbf_selftest();
+        return
     case 'export'
         % continue
     otherwise
-        error('CBF_COLLECT_ACTIVE_GUI:Action','Use ''start'' or ''export''.');
+        error('CBF_COLLECT_ACTIVE_GUI:Action','Use ''start'', ''export'' or ''selftest''.');
 end
 
 ip = inputParser;
@@ -34,6 +39,7 @@ addParameter(ip,'ExtraRoots',{},@(x)iscell(x)||isstring(x));
 addParameter(ip,'ExtraNames',{},@(x)iscell(x)||isstring(x));
 addParameter(ip,'ExtraFiles',{},@(x)iscell(x)||isstring(x));
 addParameter(ip,'OutputZip','',@(x)ischar(x)||isstring(x));
+addParameter(ip,'IncludeCommentedChoices',true,@(x)islogical(x)&&isscalar(x));
 addParameter(ip,'MaxRounds',50,@(x)isnumeric(x)&&isscalar(x)&&x>=1&&x<=200);
 parse(ip,varargin{:}); o=ip.Results;
 if ~usejava('jvm'),error('CBF_COLLECT_ACTIVE_GUI:JVM','MATLAB with JVM is required for ZIP creation.');end
@@ -79,6 +85,7 @@ else
     mainPath=fullfile(root,'mainGUI.m');
 end
 if ~isfolder(root),error('ProjectRoot not found: %s',root);end
+if cbf_is_matlabroot(root),error('ProjectRoot must be outside MATLAB installation.');end
 if ~isfile(mainPath),error('mainGUI.m not found: %s',mainPath);end
 mainPath=cbf_abs(mainPath);
 entryFiles=unique([{mainPath},observedMain],'stable');
@@ -111,7 +118,8 @@ if isfile(zipPath)||isfolder(zipPath),error('Output already exists: %s',zipPath)
 if ~isfolder(outdir),mkdir(outdir);end
 
 found=containers.Map('KeyType','char','ValueType','char');
-roots={}; problems={}; unresolved={}; runtimeFiles={}; runtimeRows=cell(0,5);
+roots={}; problems={}; unresolved={}; runtimeFiles={}; runtimeUnresolved={}; runtimeRows=cell(0,5);
+branchRows=cell(0,5); branchFiles={}; branchReview={};
 toolboxNames={};
 if ~isempty(profileError),problems{end+1}=['Profiler: ' profileError];end
 if ~profilerOn
@@ -149,7 +157,8 @@ if isfield(prof,'FunctionTable')
                 status='MATLAB_INSTALLATION_NOT_COPIED';
             else
                 status='REPORTED_FILE_NOT_FOUND';
-                unresolved{end+1}=['Profiler file not found: ' raw ' (' name ')']; %#ok<AGROW>
+                runtimeUnresolved{end+1}=['Profiler file not found: ' raw ' (' name ')'];
+                unresolved{end+1}=runtimeUnresolved{end}; %#ok<AGROW>
             end
         end
         runtimeRows(end+1,:)={name,raw,f,calls,status}; %#ok<AGROW>
@@ -221,8 +230,8 @@ for roundNo=1:o.MaxRounds
         end
     end
 
-    % Includes code/string-selected branch names, but ignores MATLAB
-    % comments (including inactive commented-out reference declarations).
+    % Includes code/string-selected branches and narrow commented choices.
+    % Arbitrary commented-out code is not traversed.
     scanPaths=keys(found);
     newly={};
     for k=1:numel(scanPaths)
@@ -232,19 +241,31 @@ for roundNo=1:o.MaxRounds
         % Do not expand mainGUI candidate arrays.
         if any(strcmpi(file,entryFiles)), continue; end
         try
-            [names,assets]=cbf_literal_candidates(file);
-            for j=1:numel(names)
-                dep=cbf_resolve_name(names{j});
-                if isempty(dep), continue; end
-                if cbf_is_matlabroot(dep) || cbf_is_exporter(dep),continue;end
-                wasPresent=isKey(found,dep);
-                cbf_include(found,dep,['literal-in:' file]);
-                if ~wasPresent && cbf_is_source(dep) && ~any(strcmpi(dep,entryFiles)),newly{end+1}=dep;end %#ok<AGROW>
+            [candidates,assets]=cbf_literal_candidates(file,o.IncludeCommentedChoices);
+            for j=1:size(candidates,1)
+                name=candidates{j,1}; kind=candidates{j,2};
+                [dep,status]=cbf_resolve_reference(name,file,kind);
+                if ~isempty(dep) && cbf_is_callable_file(dep) && ~cbf_is_matlabroot(dep) && ~cbf_is_exporter(dep)
+                    wasPresent=isKey(found,dep);
+                    cbf_include(found,dep,[kind '-in:' file]);
+                    branchFiles{end+1}=dep; %#ok<AGROW>
+                    if ~wasPresent && cbf_is_source(dep) && ~any(strcmpi(dep,entryFiles))
+                        newly{end+1}=dep; %#ok<AGROW>
+                    end
+                    branchRows(end+1,:)={file,name,kind,dep,status}; %#ok<AGROW>
+                elseif strcmp(status,'UNRESOLVED_EXPLICIT')
+                    branchRows(end+1,:)={file,name,kind,'',status}; %#ok<AGROW>
+                    branchReview{end+1}=[file ' : ' kind ' : ' name]; %#ok<AGROW>
+                end
             end
             for j=1:numel(assets)
                 dep=cbf_find_resource(assets{j},file,root,extraRoots);
-                if ~isempty(dep) && ~cbf_is_exporter(dep)
+                if ~isempty(dep) && ~cbf_is_matlabroot(dep) && ~cbf_is_exporter(dep)
                     cbf_include(found,dep,['literal-data-in:' file]);
+                    branchFiles{end+1}=dep; %#ok<AGROW>
+                    branchRows(end+1,:)={file,assets{j},'literal-data',dep,'RESOLVED'}; %#ok<AGROW>
+                else
+                    branchReview{end+1}=[file ' : resource candidate : ' assets{j}]; %#ok<AGROW>
                 end
             end
         catch ME
@@ -334,14 +355,43 @@ for k=1:numel(allPaths)
         copyErrors{end+1}=[f ' : ' ME.message]; %#ok<AGROW>
     end
 end
-runtimeMissing=setdiff(runtimeFiles,original,'stable');
+runtimeMissing=[setdiff(runtimeFiles,original,'stable'),unique(runtimeUnresolved,'stable')];
+branchFiles=unique(branchFiles,'stable');
+branchMissing=setdiff(branchFiles,original,'stable');
+selectedMissing=setdiff(allPaths,original,'stable');
 generatorMissing=setdiff(generatorFiles,original,'stable');
+for k=1:numel(generatorDirs)
+    if ~isfolder(fullfile(stage,cbf_archive_name(generatorDirs{k},root,extraRoots)))
+        generatorMissing{end+1}=['DIRECTORY: ' generatorDirs{k}]; %#ok<AGROW>
+    end
+end
 cbf_csv_manifest(fullfile(stage,'MANIFEST_FILES.csv'),original,inside,why);
+sizeRows=cell(numel(inside),2);
+for k=1:numel(inside)
+    a=dir(fullfile(stage,inside{k}));
+    sizeRows(k,:)={inside{k},num2str(a.bytes,'%.0f')};
+end
+cbf_write_csv(fullfile(stage,'MANIFEST_FILE_SIZES.csv'),{'zip_path','bytes'},sizeRows);
 cbf_write_csv(fullfile(stage,'MANIFEST_RUNTIME_FUNCTIONS.csv'), ...
     {'function_name','profiler_file','resolved_file','num_calls','status'},runtimeRows);
 cbf_write_csv(fullfile(stage,'MANIFEST_GENERATOR_ROOTS.csv'), ...
     {'source_root','discovered_files','discovered_directories','walk_issues'},generatorRows);
 cbf_write_list(fullfile(stage,'MANIFEST_EXECUTED.txt'),runtimeFiles);
+cbf_write_csv(fullfile(stage,'MANIFEST_BRANCH_REFERENCES.csv'), ...
+    {'caller_file','reference','reference_kind','resolved_file','status'},branchRows);
+cbf_write_list(fullfile(stage,'MANIFEST_BRANCH_FILES.txt'),branchFiles);
+cbf_write_list(fullfile(stage,'MANIFEST_BRANCH_MISSING.txt'),branchMissing);
+cbf_write_list(fullfile(stage,'MANIFEST_BRANCH_REVIEW.txt'),unique(branchReview,'stable'));
+cbf_write_list(fullfile(stage,'MANIFEST_SELECTED_MISSING.txt'),selectedMissing);
+staticFiles={};
+for k=1:numel(allPaths)
+    if contains(['|' found(allPaths{k}) '|'],'|static-dependency|')
+        staticFiles{end+1}=allPaths{k}; %#ok<AGROW>
+    end
+end
+cbf_write_list(fullfile(stage,'MANIFEST_STATIC_DEPENDENCIES.txt'),staticFiles);
+cbf_write_list(fullfile(stage,'MANIFEST_NOT_EXECUTED_INCLUDED.txt'),setdiff(original,runtimeFiles,'stable'));
+cbf_write_list(fullfile(stage,'MANIFEST_MATLAB_PATH.txt'),[{['pwd: ' pwd]},strsplit(path(),pathsep())]);
 cbf_write_list(fullfile(stage,'MANIFEST_RUNTIME_MISSING.txt'),runtimeMissing);
 cbf_write_list(fullfile(stage,'MANIFEST_GENERATOR_MISSING.txt'),generatorMissing);
 cbf_write_list(fullfile(stage,'MANIFEST_GENERATOR_FILES.txt'),generatorFiles);
@@ -353,9 +403,10 @@ cbf_write_list(fullfile(stage,'MANIFEST_DYNAMIC_REVIEW.txt'),dynamicReview);
 cbf_write_list(fullfile(stage,'MANIFEST_TOOLBOXES.txt'),unique(toolboxNames,'stable'));
 complete=profilerOn && ~isempty(runtimeFiles) && isempty(problems) && ...
     isempty(unresolved) && isempty(copyErrors) && isempty(runtimeMissing) && ...
-    ~isempty(generatorRoots) && isempty(generatorMissing);
+    ~isempty(generatorRoots) && isempty(generatorMissing) && ...
+    isempty(branchMissing) && isempty(selectedMissing) && isempty(branchReview);
 summary={...
-    'Collector: runtime-first, full-generator, 20261125',...
+    'Collector: runtime + referenced branches, full-generator only, 20261125 REV3',...
     ['Generated: ' datestr(now,31)], ...
     ['MATLAB version: ' version], ...
     ['ProjectRoot: ' root], ...
@@ -367,13 +418,22 @@ summary={...
     sprintf('Generator roots: %d',numel(generatorRoots)),...
     sprintf('Generator files: %d',numel(generatorFiles)),...
     sprintf('Generator files not archived: %d',numel(generatorMissing)),...
+    sprintf('Static dependency files: %d',numel(staticFiles)),...
+    sprintf('Branch candidate files: %d',numel(branchFiles)),...
+    sprintf('Branch candidate files not executed: %d',numel(setdiff(branchFiles,runtimeFiles))),...
+    sprintf('Branch candidate files not archived: %d',numel(branchMissing)),...
+    sprintf('Branch review items: %d',numel(unique(branchReview))),...
+    sprintf('Selected files not archived: %d',numel(selectedMissing)),...
+    ['IncludeCommentedChoices: ' mat2str(o.IncludeCommentedChoices)],...
     sprintf('Archived files: %d',numel(original)),...
     sprintf('Analyzer/review errors: %d',numel(problems)),...
     sprintf('Unresolved items: %d',numel(unresolved)),...
     sprintf('Copy errors: %d',numel(copyErrors)),...
     ['Recorded-scope checks passed: ' mat2str(complete)],...
+    sprintf('Dynamic-call review sources: %d',numel(dynamicReview)),...
+    'Dynamic references may remain unresolved even when recorded-scope checks pass.',...
     'No selected-Sim filter; every observed user file is eligible.',...
-    'Only CBF_GENERATOR is recursively copied in full; mainGUI is not statically expanded.',...
+    'Only CBF_GENERATOR is recursively copied in full; mainGUI mode menus are not expanded. ExtraRoots do not trigger recursive copying.',...
     'This is an export-time source snapshot, not a historical byte trace or proof of all dynamic dependencies.',...
     'Review all MANIFEST_* and remove sensitive content before sharing.'};
 cbf_write_list(fullfile(stage,'MANIFEST_SUMMARY.txt'),summary);
@@ -383,20 +443,28 @@ cbf_write_list(fullfile(stage,'README_RESTORE.txt'),{...
     'CBF_GENERATOR is included in full at its mapped original path (including unexecuted code/data).',...
     'MANIFEST_RUNTIME_FUNCTIONS.csv records profiler entries, including MATLAB/builtin records when reported.',...
     'MANIFEST_FILES.csv gives actual archived paths and provenance.',...
+    'MANIFEST_BRANCH_REFERENCES.csv records resolved branch candidates with caller provenance.',...
+    'MANIFEST_BRANCH_REVIEW.txt lists unresolved explicit references and resource candidates; review dynamic calls separately.',...
     'Review missing/error lists and generator roots; do not treat a ZIP as proof of completeness.',...
     'Configure MATLAB path after extracting. MathWorks installation is not copied.',...
     'Source content is read at export; do not edit files between flight and export.',...
     'No original file permissions, owner, ACL or elevated privileges are requested by the collector.'});
 % Explicit ZIP entries (including hidden files and empty directories).
 % Java ZIP stores ordinary path/content entries, not source file ACLs.
+ownedZip=false;
 try
+    jf=java.io.File(zipPath);
+    ownedZip=jf.createNewFile();
+    if ~ownedZip,error('Output already exists: %s',zipPath);end
     cbf_zip_stage(stage,zipPath);
 catch ME
-    if isfile(zipPath),try,delete(zipPath);catch,end,end
+    if ownedZip && isfile(zipPath),try,delete(zipPath);catch,end,end
     rethrow(ME);
 end
 if ~isfile(zipPath),error('ZIP was not created: %s',zipPath);end
-fprintf('[CBF EXPORT] Created %s\n',zipPath);
+info=dir(zipPath);
+fprintf('[CBF EXPORT] Created %s (%.3f MiB)\n',zipPath,info.bytes/1048576);
+fprintf('[CBF EXPORT] Branch candidates=%d (missing=%d, review=%d)\n',numel(branchFiles),numel(branchMissing),numel(unique(branchReview)));
 fprintf('[CBF EXPORT] Archived=%d, runtime=%d (missing=%d), generator=%d (missing=%d)\n',...
     numel(original),numel(runtimeFiles),numel(runtimeMissing),numel(generatorFiles),numel(generatorMissing));
 if ~complete
@@ -454,6 +522,9 @@ function tf=cbf_is_source(f)
 ext=lower(cbf_ext(f));
 tf=any(strcmp(ext,{'.m','.p','.mlx','.mlapp','.slx','.mdl'}));
 end
+function tf=cbf_is_callable_file(f)
+tf=cbf_is_source(f) || startsWith(lower(cbf_ext(f)),'.mex');
+end
 function ext=cbf_ext(f)
 [~,~,ext]=fileparts(f);
 end
@@ -462,27 +533,139 @@ function tf=cbf_is_exporter(f)
 tf=strcmpi(name,'CBF_COLLECT_ACTIVE_GUI') || strcmpi(name,'CBF_COLLECT_RUN_PACKAGE');
 end
 
-function [names,assets]=cbf_literal_candidates(f)
-% Heuristic for strings passed to waypoint generators, class dispatchers,
-% feval/str2func and data readers. Comments are removed first.
-code=cbf_strip_comments(fileread(f));
-% Regular identifiers in executed code: catches direct constructor calls
-% in both REAL and VIRTUAL branches, even if one branch wasn't run.
-tokens=regexp(code,'(?<![A-Za-z0-9_.])([A-Za-z][A-Za-z0-9_]*)\s*\(', 'tokens');
-names=cellfun(@(x)x{1},tokens,'UniformOutput',false);
-% Quoted literal identifiers: catches route generator strings and dynamic
-% functions selected via function name strings.
-q=regexp(code,'[''"]([A-Za-z][A-Za-z0-9_]*)[''"]','tokens');
-for j=1:numel(q),names{end+1}=q{j}{1};end %#ok<AGROW>
-names=unique(names,'stable');
-% Literal resource filenames with extensions, e.g. load('map.mat').
+function [candidates,assets]=cbf_literal_candidates(f,includeComments)
+% Lexical supplement to MATLAB dependency analyzer. Never execute code.
+% Keep branch bodies irrespective of if/switch outcome; no folder sweep.
+raw=fileread(f);code=cbf_strip_comments(raw);
+candidates=cell(0,2);
+% Extract string literals BEFORE masking them for code-token scanning.
+% Match paired quotes; doubled quotes are not bare identifiers.
+q=regexp(code,'(?:"([A-Za-z][A-Za-z0-9_.]*)"|''([A-Za-z][A-Za-z0-9_.]*)'')','tokens');
+for j=1:numel(q)
+    t=q{j};t=t(~cellfun('isempty',t));if isempty(t),continue;end
+    name=t{1};kind='literal-name';
+    if ~isempty(regexpi(name,'\.(m|p|mlx|mlapp|mex[a-z0-9]+)$','once')),kind='literal-source';end
+    candidates(end+1,:)={name,kind}; %#ok<AGROW>
+end
+% Explicit string dispatch references are stronger than ordinary labels.
+t=regexp(code,'\b(?:feval|str2func|run)\s*\(\s*[''"]([A-Za-z][A-Za-z0-9_.]*)[''"]','tokens');
+for j=1:numel(t),candidates(end+1,:)={t{j}{1},'explicit-dispatch'};end %#ok<AGROW>
+% Use the same quote/transpose lexer to mask strings, so messages containing
+% e.g. foo() do not turn into fake direct function references.
+mask=cbf_strip_comments(raw,true);
+t=regexp(mask,'(?<![A-Za-z0-9_.])([A-Za-z][A-Za-z0-9_]*)\s*\(','tokens');
+for j=1:numel(t),candidates(end+1,:)={t{j}{1},'direct-call-candidate'};end %#ok<AGROW>
+t=regexp(mask,'@\s*([A-Za-z][A-Za-z0-9_.]*)','tokens');
+for j=1:numel(t),candidates(end+1,:)={t{j}{1},'function-handle'};end %#ok<AGROW>
+t=regexp(mask,'(?m)^\s*classdef[^\r\n<]*<\s*([A-Za-z][A-Za-z0-9_.]*(?:\s*&\s*[A-Za-z][A-Za-z0-9_.]*)*)','tokens');
+for j=1:numel(t)
+    names=regexp(t{j}{1},'[A-Za-z][A-Za-z0-9_.]*','match');
+    for k=1:numel(names),candidates(end+1,:)={names{k},'superclass'};end %#ok<AGROW>
+end
+% obj.method(...) inside @Class: resolve only exact sibling method files,
+% never every method in a class or every file in a directory.
+t=regexp(mask,'\b(?:obj|self|this)\.([A-Za-z][A-Za-z0-9_]*)\s*\(','tokens');
+for j=1:numel(t),candidates(end+1,:)={t{j}{1},'sibling-method'};end %#ok<AGROW>
+% Narrow commented choices: only standalone assignments of a quoted name
+% to a variable that also has an active quoted assignment in this source.
+% Examples: sceneName='scene_gate_square'; flightRouteGenerator="gen_wp_x".
+if includeComments
+    a=regexp(code,'(?m)^\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*[''"]([A-Za-z][A-Za-z0-9_.]*)[''"]\s*;','tokens');
+    vars={};
+    for k=1:numel(a)
+        [activeDep,~]=cbf_resolve_reference(a{k}{2},f,'literal-name');
+        if ~isempty(activeDep) && cbf_is_callable_file(activeDep) && ~cbf_is_matlabroot(activeDep)
+            vars{end+1}=a{k}{1}; %#ok<AGROW>
+        end
+    end
+    c=regexp(raw,'(?m)^\s*%\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*[''"]([A-Za-z][A-Za-z0-9_.]*)[''"]\s*;','tokens');
+    for j=1:numel(c)
+        if any(strcmp(c{j}{1},vars))
+            candidates(end+1,:)={c{j}{2},'commented-choice'}; %#ok<AGROW>
+        end
+    end
+end
+% Do not resolve names of local functions/arguments/assigned variables as
+% external direct calls merely because a similarly named file is on path.
+locals=regexp(mask,'(?m)^\s*function\s+(?:(?:\[[^\]\r\n]*\]|[A-Za-z]\w*)\s*=\s*)?([A-Za-z]\w*)','tokens');
+localNames=cellfun(@(x)x{1},locals,'UniformOutput',false);
+assigned=regexp(mask,'(?m)(?:^|[;,])\s*([A-Za-z]\w*)\s*=','tokens');
+assignedNames=cellfun(@(x)x{1},assigned,'UniformOutput',false);
+keep=true(size(candidates,1),1);
+for j=1:size(candidates,1)
+    name=candidates{j,1};kind=candidates{j,2};
+    if any(strcmp(name,localNames)) || (strcmp(kind,'direct-call-candidate') && any(strcmp(name,assignedNames)))
+        keep(j)=false;
+    end
+end
+candidates=unique(candidates(keep,:),'rows','stable');
 a=regexp(code,'[''"]([^''"\r\n]+\.(mat|csv|json|xml|yaml|yml|txt|dat|stl|obj|ply|urdf|png|jpg|jpeg|bmp|fig|slx|sldd))[''"]','tokens','ignorecase');
-assets={};
-for j=1:numel(a),assets{end+1}=a{j}{1};end %#ok<AGROW>
+assets={};for j=1:numel(a),assets{end+1}=a{j}{1};end %#ok<AGROW>
 assets=unique(assets,'stable');
 end
 
-function code=cbf_strip_comments(code)
+function [out,status]=cbf_resolve_reference(name,source,kind)
+out='';status='NOT_A_RESOLVED_REFERENCE';
+folder=fileparts(source);
+if strcmp(kind,'sibling-method')
+    d=folder;
+    while ~isempty(d)
+        [parent,n]=fileparts(d);
+        if startsWith(n,'@')
+            p=fullfile(d,[name '.m']);
+            if isfile(p),out=cbf_abs(p);status='EXACT_CLASS_METHOD';end
+            return
+        end
+        if isempty(parent)||strcmp(parent,d),return;end
+        d=parent;
+    end
+    return
+end
+% Caller-local/private names take precedence for explicit file references.
+% For bare names, MATLAB which() resolves the current search path; private
+% sibling fallback is needed when the caller is not on our call stack.
+[~,~,ext]=fileparts(name);
+if strcmp(kind,'literal-source') || any(strcmpi(ext,{'.m','.p','.mlx','.mlapp'}))
+    file=name;
+else
+    file=[name '.m'];
+end
+if ~contains(name,'.') || strcmp(kind,'literal-source') || any(strcmpi(ext,{'.m','.p','.mlx','.mlapp'}))
+    for d={fullfile(folder,'private'),folder}
+        p=fullfile(d{1},file);
+        if isfile(p),out=cbf_abs(p);status='CALLER_LOCAL_FILE';return;end
+    end
+end
+out=cbf_resolve_name(name);
+if isempty(out) && strcmp(kind,'literal-source')
+    [~,stem,~]=fileparts(name);
+    alt=cbf_resolve_name(stem);
+    if ~isempty(alt)
+        [~,bn,be]=fileparts(alt);
+        if strcmpi([bn be],name),out=alt;end
+    end
+end
+if ~isempty(out),status='RESOLVED_ON_PATH';return;end
+% Explicit source filename selected in an unexecuted branch may be off path.
+% Look in this caller's own subtree only, by exact filename, not by copying
+% the subtree. Never do this for arbitrary bare names/variable labels.
+if strcmp(kind,'literal-source')
+    matches=dir(fullfile(folder,'**',file));matches=matches(~[matches.isdir]);
+    if numel(matches)==1
+        out=cbf_abs(fullfile(matches(1).folder,matches(1).name));status='EXACT_CALLER_SUBTREE';return
+    end
+end
+try
+    if ~isempty(which(name)) || exist(name,'builtin')==5,return;end
+catch
+end
+if any(strcmp(kind,{'literal-source','explicit-dispatch','function-handle','superclass','commented-choice'}))
+    status='UNRESOLVED_EXPLICIT';
+end
+end
+
+function code=cbf_strip_comments(code,maskStrings)
+if nargin<2,maskStrings=false;end
 % Remove % line comments and %{ %} block comments, preserving strings.
 out=repmat(' ',1,numel(code));
 quoted=char(0); block=false; i=1;n=numel(code);
@@ -496,10 +679,11 @@ while i<=n
         i=i+1;continue
     end
     if quoted~=char(0)
-        out(i)=c;
+        if ~maskStrings || c==newline || c==char(13),out(i)=c;end
         if c==quoted
             if i<n && code(i+1)==quoted
-                out(i+1)=code(i+1);i=i+2;continue
+                if ~maskStrings,out(i+1)=code(i+1);end
+                i=i+2;continue
             end
             quoted=char(0);
         end
@@ -526,7 +710,8 @@ while i<=n
         end
         quoted=c;
     end
-    out(i)=c;i=i+1;
+    if ~maskStrings || quoted==char(0),out(i)=c;end
+    i=i+1;
 end
 code=out;
 end
@@ -640,8 +825,26 @@ for j=1:numel(base)
     end
 end
 % Recognize generator ancestors of resolved files and MATLAB path entries.
-pp=strsplit(path(),pathsep());
-for j=1:numel(observed),pp{end+1}=fileparts(observed{j});end %#ok<AGROW>
+pp=cellfun(@fileparts,observed,'UniformOutput',false);
+gr=[gr,cbf_generator_ancestors(pp)];
+if isempty(gr) && isempty(manual)
+    gr=cbf_generator_ancestors(strsplit(path(),pathsep()));
+end
+manual=cbf_as_cell(manual);
+for j=1:numel(manual)
+    d=cbf_abs(manual{j});[~,n]=fileparts(d);
+    if isfolder(d)&&strcmpi(n,'CBF_GENERATOR')&&~cbf_is_matlabroot(d)
+        gr{end+1}=d; %#ok<AGROW>
+    else
+        issues{end+1}=['GeneratorRoots entry must be an existing CBF_GENERATOR folder: ' d]; %#ok<AGROW>
+    end
+end
+gr=unique(gr,'stable');
+if numel(gr)>1,issues{end+1}='Multiple CBF_GENERATOR roots found; verify MANIFEST_GENERATOR_ROOTS.csv.';end
+end
+
+function gr=cbf_generator_ancestors(pp)
+gr={};
 for j=1:numel(pp)
     d=pp{j};
     if isempty(d)||cbf_is_matlabroot(d),continue;end
@@ -653,15 +856,6 @@ for j=1:numel(pp)
         end
         if isempty(parent)||strcmp(parent,d),break;end
         d=parent;
-    end
-end
-manual=cbf_as_cell(manual);
-for j=1:numel(manual)
-    d=cbf_abs(manual{j});[~,n]=fileparts(d);
-    if isfolder(d)&&strcmpi(n,'CBF_GENERATOR')&&~cbf_is_matlabroot(d)
-        gr{end+1}=d; %#ok<AGROW>
-    else
-        issues{end+1}=['GeneratorRoots entry must be an existing CBF_GENERATOR folder: ' d]; %#ok<AGROW>
     end
 end
 gr=unique(gr,'stable');
@@ -724,11 +918,14 @@ function cbf_copy_bytes(source,dest)
 % No copyfile('f'), no ACL/owner/attribute copying, no chmod/attrib.
 % Copy the bytes to a newly created ordinary file via OutputStream.
 src=java.io.File(source);dst=java.io.File(dest);
+initialSize=src.length();initialTime=src.lastModified();
 fout=java.io.FileOutputStream(dst);
 guard=onCleanup(@()fout.close());
 n=javaMethod('copy','java.nio.file.Files',src.toPath(),fout);
 clear guard
-if n~=src.length()||n~=dst.length(),error('Copied length differs: %s',source);end
+if n~=initialSize||n~=src.length()||n~=dst.length()||initialTime~=src.lastModified()
+    error('Source changed during copy or copied length differs: %s',source);
+end
 end
 
 function cbf_zip_stage(stage,zipPath)
@@ -770,4 +967,72 @@ for j=1:numel(names)
         error('ZIP entry missing or wrong length: %s',names{j});
     end
 end
+clear zfGuard
+% Verify decompressed contents/CRC, not only the central directory.
+fis=java.io.FileInputStream(zipPath);
+fg=onCleanup(@()fis.close()); %#ok<NASGU>
+zis=java.util.zip.ZipInputStream(fis);
+zg=onCleanup(@()zis.close()); %#ok<NASGU>
+count=0;
+while true
+    ze=zis.getNextEntry();
+    if isempty(ze),break;end
+    while zis.skip(int64(1048576))>0
+        % Decompress in bounded chunks; CRC checked by ZipInputStream.
+    end
+    zis.closeEntry();count=count+1;
+end
+if count~=numel(names),error('ZIP stream entry count mismatch.');end
+end
+
+function cbf_selftest()
+% Optional isolated smoke test of lexical references, local resolution, ZIP.
+% Does not run project sources, profile, or modify MATLAB path.
+if ~usejava('jvm'),error('Selftest requires MATLAB JVM.');end
+root=cbf_abs(tempname);mkdir(root);guard=onCleanup(@()cbf_remove_stage(root)); %#ok<NASGU>
+src=fullfile(root,'cbf_fixture_dispatch.m');
+cbf_write_list(src,{...
+    'function x=cbf_fixture_dispatch(id)', ...
+    'sceneName = "cbf_fixture_scene_a";', ...
+    '% sceneName = "cbf_fixture_scene_b";', ...
+    '% cbf_fixture_unused();', ...
+    'switch id', ...
+    'case 1', ...
+    'x=cbf_fixture_branch_a();', ...
+    'case 2', ...
+    'x=cbf_fixture_branch_b();', ...
+    'otherwise', ...
+    'fun=@cbf_fixture_handle;', ...
+    'x=fun();', ...
+    'end', ...
+    'file="cbf_fixture_named.m";', ...
+    'f=str2func("cbf_fixture_dynamic");', ...
+    'end'});
+expected={'cbf_fixture_scene_a','cbf_fixture_scene_b','cbf_fixture_branch_a', ...
+    'cbf_fixture_branch_b','cbf_fixture_handle','cbf_fixture_named','cbf_fixture_dynamic'};
+for k=1:numel(expected)
+    name=expected{k};cbf_write_list(fullfile(root,[name '.m']), ...
+        {['function x=' name '()'],'x=1;','end'});
+end
+cbf_write_list(fullfile(root,'cbf_fixture_unused.m'),{'function x=cbf_fixture_unused()','x=0;','end'});
+[c,~]=cbf_literal_candidates(src,true);found={};
+for k=1:size(c,1)
+    [f,~]=cbf_resolve_reference(c{k,1},src,c{k,2});
+    if ~isempty(f)&&cbf_within(f,root),[~,name]=fileparts(f);found{end+1}=name;end %#ok<AGROW>
+end
+assert(all(ismember(expected,found)),'Selftest: missing expected lexical branch.');
+assert(~any(strcmp(found,'cbf_fixture_unused')),'Selftest: arbitrary comment included.');
+[c,~]=cbf_literal_candidates(src,false);
+assert(~any(strcmp(c(:,1),'cbf_fixture_scene_b')),'Selftest: disabled comment choice included.');
+% Verify normal staging and ZIP, without putting output inside stage.
+stage=fullfile(root,'stage');mkdir(stage);
+for k=1:numel(expected)
+    f=[expected{k} '.m'];cbf_copy_bytes(fullfile(root,f),fullfile(stage,f));
+end
+z=fullfile(root,'fixture.zip');cbf_zip_stage(stage,z);
+zf=java.util.zip.ZipFile(z);zc=onCleanup(@()zf.close()); %#ok<NASGU>
+assert(zf.size()==numel(expected),'Selftest: wrong ZIP entry count.');
+assert(isempty(zf.getEntry('cbf_fixture_unused.m')),'Selftest: unrelated file archived.');
+clear zc
+fprintf('[CBF EXPORT SELFTEST] PASS: literal/branch selection, local resolution, ZIP/CRC. Full profiler integration not tested.\n');
 end

@@ -45,6 +45,8 @@ opts = set_default(opts,'sensorRadius',5.0);
 opts = set_default(opts,'originalAlpha',0.35);
 opts = set_default(opts,'approxAlpha',0.23);
 opts = set_default(opts,'motionSamples',21);
+opts = set_default(opts,'showSystemApprox',true);
+opts = set_default(opts,'systemApproxAlpha',0.22);
 
 assert(isequal(opts.target,1), 'Only target=1 is supported.');
 validateattributes(opts.fps,{'numeric'},{'scalar','finite','positive'});
@@ -95,6 +97,18 @@ end
 % Draw ALL approximation surfaces; do not depend on DRAW_DRONE_OBSTACLES.
 % It is possible to use this on systems that only have DRONE_OBSTACLES.
 [obstacleDrawer, obstacleBounds] = create_layer(ax,world,opts,t(1:N));
+% Draw only actual logged CBF geometry. Missing records are NOT reconstructed.
+geomLog={};
+if opts.showSystemApprox
+    try
+        geomLog=logger.Data.agent(1).controller.result;
+        assert(iscell(geomLog),'CBF91:GeometryLog');
+    catch
+        geomLog={};warning('CBF91:GeometryLog','No CBF geometry log; no system overlay.');
+    end
+end
+systemHandles=gobjects(0,1);systemLabels=gobjects(0,1);
+[sx,sy,sz]=sphere(24);systemMesh=[sx(:),sy(:),sz(:)].';
 
 if opts.showReference
     try
@@ -132,6 +146,14 @@ end
 % distant obstacles are INCLUDED in the viewing limits by default.
 flightPts=[p(1:N,:);pL(1:N,:)];
 flightBounds=[min(flightPts,[],1);max(flightPts,[],1)];
+% Include actual logged shape extents (no clipping when offset/radius changes).
+for ii=1:min(N,numel(geomLog))
+    gg=logged_geometry91(geomLog,ii);
+    for jj=1:numel(gg)
+        cc=gg(jj).center(:).';rr=sqrt(diag(gg(jj).Q)).';
+        flightBounds=join_bounds(flightBounds,[cc-rr;cc+rr]);
+    end
+end
 if opts.showSensorSphere
     flightBounds=[min(flightBounds(1,:),min(p(1:N,:),[],1)-opts.sensorRadius); ...
         max(flightBounds(2,:),max(p(1:N,:),[],1)+opts.sensorRadius)];
@@ -217,7 +239,11 @@ try
             set_window(ax,camCenter,half);
             update_ground_extent(obstacleDrawer,ax);
         end
-        title(ax,sprintf('Suspended load / obstacles    t = %.3f s',t(k)));
+        gg=logged_geometry91(geomLog,k);
+        [systemHandles,systemLabels]=draw_geometry91(ax,systemHandles,systemLabels,gg,systemMesh,size(sx),opts);
+        if isempty(gg),note=' | no active logged system geometry';else,note=' | translucent: CBF estimated geometry';end
+        if ~opts.showSystemApprox,note='';end
+        title(ax,sprintf('Suspended load / obstacles    t = %.3f s%s',t(k),note));
         drawnow;
         if ~isempty(writer),writeVideo(writer,getframe(fig));end
         if opts.pause>0,pause(opts.pause);end
@@ -635,4 +661,33 @@ end
 set(drawer.load,'Matrix',makehgtform('translate',pL(:)'));
 set(drawer.cable,'XData',[p(1),pL(1)], ...
     'YData',[p(2),pL(2)],'ZData',[p(3),pL(3)]);
+end
+
+function gg=logged_geometry91(log,k)
+gg=[];
+if k>numel(log),return;end
+r=log{k};
+if isstruct(r)&&isfield(r,'cbf')&&isstruct(r.cbf)&&isfield(r.cbf,'paperGeometry')
+    gg=r.cbf.paperGeometry;
+end
+end
+function [hh,ll]=draw_geometry91(ax,hh,ll,gg,mesh0,meshSize,opts)
+% Reuse mesh handles. All dimensions and centers come from evaluated CBF rows.
+while numel(hh)<numel(gg)
+    hh(end+1,1)=surf(ax,nan(meshSize),nan(meshSize),nan(meshSize),'EdgeColor','none','FaceAlpha',opts.systemApproxAlpha,'HandleVisibility','off');
+    ll(end+1,1)=text(ax,0,0,0,'','Interpreter','none','FontSize',9,'HandleVisibility','off');
+end
+for j=1:numel(hh)
+    if j>numel(gg),set(hh(j),'Visible','off');set(ll(j),'Visible','off');continue;end
+    Q=gg(j).Q;[V,D]=eig((Q+Q.')/2);r=sqrt(diag(D));
+    xyz=V*diag(r)*mesh0+gg(j).center(:);
+    ty=gg(j).type;col=[.1 .65 .45];label='Cable ellipsoid';
+    if strcmp(ty,'DRONE_SPHERE'),col=[.12 .42 .9];label='Body sphere';
+    elseif strcmp(ty,'LOAD_SPHERE'),col=[.85 .55 .12];label='Load sphere';
+    elseif strcmp(ty,'LOAD_PROTECT_SPHERE'),col=[.85 .55 .12];label='Load inclusion sphere';end
+    set(hh(j),'XData',reshape(xyz(1,:),meshSize),'YData',reshape(xyz(2,:),meshSize),'ZData',reshape(xyz(3,:),meshSize),'FaceColor',col,'Visible','on');
+    if gg(j).groundActive,g=' / G ON';else,g=' / G OFF';end
+    cc=gg(j).center(:).';set(ll(j),'Position',cc+[sqrt(Q(1,1))+.05,0,0],'String',[label,g],'Color',col,'Visible','on');
+    if ~opts.showLabels,set(ll(j),'Visible','off');end
+end
 end

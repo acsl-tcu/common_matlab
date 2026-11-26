@@ -2,7 +2,8 @@ function [u,info]=CBF_REAL_SCHEME_03_PAPER_EXTENSION(agent,cfg,x,uNom,Praw,dt,va
 % ID3 SIM-ONLY: Liu et al. (2026) dynamic thrust extension, Eq.(13),(17).
 % Augmented state y=[x19; T; qT]; held controls w=[nuT;tauX;tauY].
 % Plant thrust WITHIN the interval is T(s)=T+qT*s+nuT*s^2/2.
-% Raw HLC T is used ONLY to form the UNCLIPPED endpoint-tracking nuNom.
+% REV69: clipped physical thrust target + terminal thrust-rate objective.
+% rho=1 by default; rho=0 restores REV60 objective (unclipped raw target).
 % Continuous-time HOCBF-QP does NOT prove sampled-data invariance.
 % REV60: full-cable ellipsoid plus optional endpoint spheres and mixed-degree rows.
 % Standalone actuator-bound regression, independent of Sim and generator.
@@ -51,7 +52,9 @@ info=struct('cbfId',3,'success',false,'status','PAPER_NOT_EVALUATED', ...
     'nominal',raw,'nominalRaw',raw,'initializationFromClippedRaw',first, ...
     'modified',true,'paperThrust0',T0,'paperRate0',q0, ...
     'paperNu',NaN,'paperThrustEnd',NaN,'paperRateEnd',NaN, ...
-    'paperNominalNuRaw',NaN,'paperHold',[], ...
+    'paperNominalNuRaw',NaN,'paperTrackingNuRaw',NaN, ...
+    'paperThrustRateRho',NaN,'paperThrustReference',NaN,'paperObjectiveWeight',[], ...
+    'paperHold',[], ...
     'paperStageValues',[],'paperCurrentH',[],'paperHOCBFResidual',[], ...
     'stageValues',[],'barrierResiduals',[],'maxViolation',NaN, ...
     'nominalFeasible',false,'observedParts',0,'input',u, ...
@@ -77,7 +80,13 @@ try
     info.paperAdmissibleNuAfterViability=K.nu;
     info.paperViabilityAtStart=K.startMargin;
     info.paperRateInterval=K.qRange;
-    info.paperNominalNuRaw=2*(raw(1)-T0-dt*q0)/dt^2;
+    [nuNom,W,Tref,rho]=thrust_objective69(cfg,T0,q0,raw(1),dt);
+    % Legacy field now holds the unconstrained center of the ACTIVE objective.
+    % Physical comparison reads this field; keep original endpoint map separately.
+    info.paperNominalNuRaw=nuNom;
+    info.paperTrackingNuRaw=2*(raw(1)-T0-dt*q0)/dt^2;
+    info.paperThrustRateRho=rho;info.paperThrustReference=Tref;
+    info.paperObjectiveWeight=W;
     if ~K.ok
         info.paperActuatorFailureReason=K.status;info.status=['THRUST_' K.status];info.elapsedMs=1000*toc(start);return;
     end
@@ -110,9 +119,9 @@ try
     x(14:16)=x(14:16)/norm(x(14:16));
     % Reject any ellipsoid not encompassing the physical cable tube.
     ellA=max(P.cableL/2+cfg.paperCableAxialMarginM,cfg.paperCableRadiusM);
-    if cfg.paperCableAxialMarginM<0 || ...
+    if cfg.paperCableObstacleEnabled && (cfg.paperCableAxialMarginM<0 || ...
          cable_margin(P.cableL/2,ellA,cfg.paperCableRadiusM) ...
-            <cfg.paperPhysicalCableRadiusM-1e-10
+            <cfg.paperPhysicalCableRadiusM-1e-10)
         info.status='CABLE_ELLIPSOID_NOT_ENCLOSING_CABLE';info.elapsedMs=1000*toc(start);return;
     end
     geom=struct('collisionMode','cable_ellipsoid', ...
@@ -125,6 +134,8 @@ try
     phase='';if isobject(agent)&&isprop(agent,'cha'),phase=char(agent.cha);elseif numel(varargin)>=2,phase=char(varargin{2});end
     o=struct('mode',cfg.paperPlaneMethod,'droneSphereEnabled',cfg.paperDroneSphereEnabled, ...
         'loadSphereEnabled',cfg.paperLoadSphereEnabled,'extras',true, ...
+        'cableObstacleEnabled',cfg.paperCableObstacleEnabled, ...
+        'offset',cfg.paperLoadSphereOffsetM, ...
         'bodyEnabled',cfg.paperBodyTiltEnabled,'cableEnabled',cfg.paperCableTiltEnabled, ...
         'groundEnabled',cfg.paperGroundEnabled&&strcmp(phase,'f'), ...
         'tensionEnabled',cfg.paperTensionEnabled,'obsLambda',cfg.paperLambda, ...
@@ -135,7 +146,7 @@ try
     for nm={'bodyDeg','cableDeg'},validateattributes(o.(nm{1}),{'numeric'},{'scalar','real','finite','>',0,'<',90});end
     validateattributes(o.groundZ,{'numeric'},{'scalar','real','finite'});
     validateattributes(o.tensionMin,{'numeric'},{'scalar','real','finite','nonnegative'});
-    for nm={'droneSphereEnabled','loadSphereEnabled','bodyEnabled','cableEnabled','groundEnabled','tensionEnabled'}
+    for nm={'droneSphereEnabled','loadSphereEnabled','cableObstacleEnabled','bodyEnabled','cableEnabled','groundEnabled','tensionEnabled'}
         assert(isscalar(o.(nm{1}))&&ismember(o.(nm{1}),[0,1]),'CBF60:Flag','Invalid constraint flag');
     end
     for nm={'obsLambda','cableLambda','groundLambda'},validateattributes(o.(nm{1}),{'numeric'},{'numel',4,'real','positive','finite'});end
@@ -156,7 +167,9 @@ try
     info.paperFourthOrderIndices=four;
     info.paperControlEffect=z.A;info.paperAffineError=NaN; % analytic coefficient, no online probe
     info.paperLowerStagesValid=rows.lowerStagesValid;
-    info.groundActive=o.groundEnabled;info.paperCurrentTensionN=z.tensionN;
+    info.groundActive=o.groundEnabled && any(startsWith(z.names,'GROUND_'));
+    info.paperGeometry=z.geometry; % exact evaluated shapes; renderer reads this logged record
+    info.paperCurrentTensionN=z.tensionN;
     info.paperTautModelAtStart=z.tensionN>0; % diagnostic, not interval certificate
     info.paperGroundEntryValid=true;
     gi=find(startsWith(z.names,'GROUND_'));
@@ -164,10 +177,7 @@ try
     info.stageValues=[rows.lowerStages;z.b(four).'];
     % Never discard a hard row because a lower stage is negative.
     % Recovery candidates remain explicitly uncertified, including ground.
-    % Paper Eq.(17) exact tracking map: HLC raw desired ENDPOINT thrust.
-    % The adapter from raw T to nuNom is application-specific, not in paper.
-    nuNom=2*(raw(1)-T0-dt*q0)/dt^2;
-    info.paperNominalNuRaw=nuNom;
+    % REV69: same objective center for nominal, constrained QP and fallback.
     wNom=[nuNom;raw(2:3)];
     info.nominalBarrierResiduals=rows.barrierBias+rows.barrierInfluence*wNom;
     info.paperInputLower=lo;info.paperInputUpper=hi;
@@ -194,12 +204,15 @@ try
     if isempty(bz)||all(bias+B*(S.*zbox)>=0)
         z=zbox;exitflag=1;
     elseif numel(bz)==1
-        [z,exitflag]=one_row_box_qp(bz, -Az, zNom,zlo,zhi);
+        % Whiten the diagonal objective for the existing one-row solver.
+        D=sqrt(W);
+        [zz,exitflag]=one_row_box_qp(bz,-Az./D.',D.*zNom,D.*zlo,D.*zhi);
+        if isempty(zz),z=[];else,z=zz./D;end
     elseif exist('quadprog','file')==2 || exist('quadprog','file')==6
         persistent qopts
         if isempty(qopts),qopts=optimoptions('quadprog','Display','off');end
         info.solverUsed=true;
-        [z,~,exitflag]=quadprog(eye(3),-zNom,Az,bz,[],[], ...
+        [z,~,exitflag]=quadprog(diag(W),-W.*zNom,Az,bz,[],[], ...
             zlo,zhi,[],qopts);
     else
         info.status='MULTI_OBSTACLE_QUADPROG_REQUIRED';info.elapsedMs=1000*toc(start);return;
@@ -299,7 +312,8 @@ state=cfg.paperThrustState;
 if state.initialized,T0=double(state.T);q0=double(state.q);else,T0=min(B(2),max(B(1),raw(1)));q0=0;end
 K=CBF_REAL_D2T_INPUT_KERNEL(T0,q0,dt,B);
 if ~K.ok,error('CBF60:NoActuatorContinuation','Cannot certify actuator continuation: %s',K.status);end
-nuNom=2*(raw(1)-T0-dt*q0)/dt^2;nu=min(K.nu(2),max(K.nu(1),nuNom));
+[nuNom,~,~,~]=thrust_objective69(cfg,T0,q0,raw(1),dt);
+nu=min(K.nu(2),max(K.nu(1),nuNom));
 Tend=T0+dt*q0+.5*dt^2*nu;qEnd=q0+dt*nu;
 if ~CBF_REAL_D2T_INPUT_KERNEL(T0,q0,dt,B,nu)
     % Try the mathematical stopping input, not an unmodelled reset.
@@ -311,6 +325,18 @@ fb=struct('status','ACTUATOR_ONLY_CONTINUE_UNCERTIFIED','success',false, ...
     'paperThrust0',T0,'paperRate0',q0,'paperNu',nu,'paperThrustEnd',Tend,'paperRateEnd',qEnd, ...
     'rateReset',false,'rateResetReason','','paperHold',struct('active',true,'T0',T0,'q0',q0, ...
     'nu',nu,'dt',dt,'Tend',Tend,'qEnd',qEnd));
+end
+function [nu,W,Tref,rho]=thrust_objective69(cfg,T,q,rawT,H)
+% REV67 SOFT_R1: J proportional to ((Tend-Tref)^2+rho*(H*qEnd)^2)
+% with original nu normalization S(1) and original relative torque weights.
+rho=1;
+if isfield(cfg,'paperThrustRateRho'),rho=double(cfg.paperThrustRateRho);end
+validateattributes(rho,{'numeric'},{'scalar','real','finite','nonnegative'});
+Tref=rawT;
+if rho>0,Tref=min(cfg.paperThrustBounds(2),max(cfg.paperThrustBounds(1),rawT));end
+nu=(2*(Tref-T-H*q)-4*rho*H*q)/((1+4*rho)*H^2);
+W=[1+4*rho;1;1];
+assert(all(isfinite([nu;W])),'CBF69:ObjectiveNonfinite');
 end
 function report=paper_viability_selftest()
 report=CBF_REAL_D2T_REV60_SELFTEST();

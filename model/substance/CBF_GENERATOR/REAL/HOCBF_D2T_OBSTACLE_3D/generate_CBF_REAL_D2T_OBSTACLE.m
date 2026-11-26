@@ -34,7 +34,19 @@ for k=1:size(pairs,1)
 end
 result.id3RuntimeEvaluator='CBF_REAL_D2T_ALL_EVAL';
 result.id3PlaneMethods={'CENTER','SHAPE','PW','SELECTIVE','FIXED_SHAPE'};
-result.id3OptionalConstraints={'DRONE_SPHERE','LOAD_SPHERE','BODY_TILT','CABLE_TILT','GROUND_LOAD','GROUND_BODY','TENSION_MIN'};
+% ID3 geometry revision: generated ALL_EVAL uses shared shape descriptors.
+result.id3OptionalConstraints={'CABLE','DRONE_SPHERE','LOAD_SPHERE','LOAD_PROTECT_SPHERE','BODY_TILT','CABLE_TILT','GROUND_LOAD','GROUND_BODY','GROUND_CABLE','TENSION_MIN'};
+result.id3LinkedGeometryGroundSwitches=true;
+result.id3PayloadSphereOffsetSupported=true;
+result.id3GeometryOutput='geometry';
+result.id3GeometryRevision='REV91_SOURCE';
+% Verify the emitted evaluator matches its source after function renaming.
+src=fileread(fullfile(root,'CBF_REAL_D2T_ALL_EVAL_SOURCE.m'));
+expected=strrep(src,'CBF_REAL_D2T_ALL_EVAL_SOURCE','CBF_REAL_D2T_ALL_EVAL');
+actual=fileread(fullfile(destDir,'CBF_REAL_D2T_ALL_EVAL.m'));
+assert(strcmp(strrep(expected,char(13),''),strrep(actual,char(13),'')), ...
+    'CBFD2T:GeneratedMismatch','ALL_EVAL does not match its generation source.');
+result.id3GeneratedSourceMatch=true;
 result.id3ThrustIsQuadraticHold=true;
 result.id3IntersampleCBFCertified=false;
 rehash
