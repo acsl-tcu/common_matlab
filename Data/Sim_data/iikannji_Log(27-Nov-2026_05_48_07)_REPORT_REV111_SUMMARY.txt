@@ -1,0 +1,62 @@
+CBF ID3 Result Report REV111
+Source file: C:\Users\student\Documents\GitHub\common_matlab\Data\Sim_data\iikannji_Log(27-Nov-2026_05_48_07).mat
+
+Final payload position [x y z] = [-0.000153, +40.000064, +0.999881] m
+Final nominal target          = [+0.000000, +40.000000, +1.000000] m
+Final corrected target        = [+0.000000, +40.000000, +1.000000] m
+Final error to nominal target = [-0.000153, +0.000064, -0.000119] m
+
+Constraint summary
+Active min [h psi1 psi2 psi3 psi4] = [ -5.31869e-05 -0.000611627 -0.00446904 -0.0711131 3.18714e-11 ]
+Negative counts                 = [ 114 297 491 579 0 ]
+UAV tilt max / margin min       = 13.016380 / 26.983620 deg
+Cable tilt max / margin min     = 11.694646 / 48.305354 deg
+Ground margin min               = 0.978813 m
+
+Timing summary
+Repair count=1465; QP failures=2; CBF mean=3.868206 ms; total mean=15.230272 ms
+CBF repair median/p95/max ms     = 3.509900 / 4.965575 / 222.022800
+CTRL repair median/p95/max ms    = 14.230800 / 19.968575 / 232.787400
+
+Per-constraint stage summary (sampled, negative < 0):
+       Constraint       Stage    Samples    Negative    BelowMinus1e_8      Minimum      TimeOfMin    FirstNegative    LastNegative
+    ________________    _____    _______    ________    ______________    ___________    _________    _____________    ____________
+
+    {'BODY_TILT'   }      0       3575          0              0              0.20826     71.525            NaN              NaN   
+    {'BODY_TILT'   }      1       3575          0              0              0.33099     71.425            NaN              NaN   
+    {'BODY_TILT'   }      2       3575          2              2              -4.7963     71.675         71.675             71.7   
+    {'CABLE_TILT'  }      0       3575          0              0              0.47924       74.1            NaN              NaN   
+    {'CABLE_TILT'  }      1       3575          0              0              0.44305      71.85            NaN              NaN   
+    {'CABLE_TILT'  }      2       3575          0              0              0.61898     71.675            NaN              NaN   
+    {'CABLE_TILT'  }      3       3575          0              0               3.5146       71.6            NaN              NaN   
+    {'CABLE_TILT'  }      4       3575          0              0               43.327      71.55            NaN              NaN   
+    {'GROUND_CABLE'}      0       3575          0              0              0.97881     29.875            NaN              NaN   
+    {'GROUND_CABLE'}      1       3575          0              0               1.9551     25.575            NaN              NaN   
+    {'GROUND_CABLE'}      2       3575          0              0               7.8049       25.5            NaN              NaN   
+    {'GROUND_CABLE'}      3       3575          0              0               61.025     85.525            NaN              NaN   
+    {'GROUND_CABLE'}      4       3575          0              0               917.87       85.5            NaN              NaN   
+    {'CABLE_a'     }      0       2246        114            114          -5.3187e-05     37.825         29.725           38.025   
+    {'CABLE_a'     }      1       2246        199            199          -0.00058714     27.675         27.525           37.875   
+    {'CABLE_a'     }      2       2246        235            235            -0.004469      27.55           25.4           39.375   
+    {'CABLE_a'     }      3       2246        248            248            -0.071113       25.4         25.275            39.35   
+    {'CABLE_a'     }      4       2246          0              0           6.1868e-09     25.125            NaN              NaN   
+    {'CABLE_b'     }      0       2073          0              0           2.2614e-05     57.675            NaN              NaN   
+    {'CABLE_b'     }      1       2073         98             98          -0.00061163       57.6           47.1            65.25   
+    {'CABLE_b'     }      2       2073        256            256           -0.0024942     52.375         43.375            67.65   
+    {'CABLE_b'     }      3       2073        329            329            -0.012438     44.425         43.025            67.65   
+    {'CABLE_b'     }      4       2073          0              0           9.8584e-09       43.3            NaN              NaN   
+    {'CABLE_c'     }      0       1355          0              0              0.14575       72.1            NaN              NaN   
+    {'CABLE_c'     }      1       1355          0              0             0.064479       71.7            NaN              NaN   
+    {'CABLE_c'     }      2       1355          0              0             0.024421     71.575            NaN              NaN   
+    {'CABLE_c'     }      3       1355          2              2           -0.0058023     71.375         71.325           71.375   
+    {'CABLE_c'     }      4       1355          0              0           3.1871e-11       71.2            NaN              NaN   
+
+
+
+Auto discussion
+(1) 最終時刻では牽引物が元の目標軌道終点へほぼ復帰しており、目標到達性は良好です（終端誤差 0.0002 m）。
+(2) 障害物制約のアクティブ最小 h が -5.319e-05 と負になっており、微小な制約違反が残っています。原因の特定には区間内の解析が必要です。離散時間化・推定誤差・ソルバ公差は候補です。
+(3) 角度制約は余裕をもって満たされています。機体傾斜余裕 26.98 deg、ケーブル傾斜余裕 48.31 deg です。
+(4) 修正時に25 ms超過があります。95%点は CBF 4.966 ms, 全制御 19.969 ms です。最大値も確認してください。
+(5) 回避は主に水平面で実行され、最大補正量は [dx 1.411, dy 15.912, dz 0.213] m でした。特に x-y 平面の回避軌道と RETURN による復帰の成否を示すと考察しやすいです。
+(6) TRAJ RETURN が 882 サンプル存在するため、今回のログでは回避後の復帰挙動まで観測できています。CARRY に留まり続けるケースとの比較に有用です。
