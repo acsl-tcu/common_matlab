@@ -8,7 +8,8 @@ arguments
     opts.phaseSeconds (1,5) double {mustBeNonnegative} = [3, 7, 40, 10, 2]
 end
 
-if app.fExp
+if app.fExp || app.initial_setting.fExp || ...
+        ~startsWith(string(app.initial_setting.mode), "Sim")
     error('SimExp:AutoTrialsSimulationOnly', 'run_auto_trials is for simulation modes only.');
 end
 
