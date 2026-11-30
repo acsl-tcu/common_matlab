@@ -12,7 +12,17 @@ clc;
 %% 設定（普段はこのブロックを変更する）
 % defaults.target = ["p1-p2-p3"];
 
-defaults.target = ["p1-p2-p3","input2:4"];
+% defaults.target = ["p1-p2-p3","input","controller.result.delta_u1","controller.result.delta_u2:4"];
+defaults.target = [
+    "p1-p2-p3",...
+    ... "input",...
+    "controller.result.delta_u1",...
+    "controller.result.delta_u2",...
+    "controller.result.delta_u3",...
+    "controller.result.delta_u4",...
+
+    ..."controller.result.delta_u2:4"...
+    ];
 % "controller.result.delta_u"
 % input1: スラストのみ、input2:4: 回転方向の入力のみ（別々のFigure）。
 % このログのinput2:4はトルク[Nm]。実際の角速度[rad/s]は "w" を指定する。
@@ -20,10 +30,10 @@ defaults.target = ["p1-p2-p3","input2:4"];
 % 任意の保存項目も指定可能: "controller.result.nominal_input"
 % 末尾の成分指定: "p1", "input2:4", "controller.result.delta_u2:4"
 defaults.attribute = "er"; % e:推定、s:センサ、r:目標、p:真値
-defaults.phase = "fl";      % "tfl":離陸・飛行・着陸、"":全フェーズ
+defaults.phase = "f";      % "tfl":離陸・飛行・着陸、"":全フェーズ
 defaults.time = [-Inf Inf]; % 絶対時刻[s]の範囲（phaseと両方適用）
 defaults.agent_id = 1;     % 保存されたData.agentの番号
-defaults.fsave = 0;       % 0:保存なし 1:fig 2:png 3:jpg 4:pdf 5:eps
+defaults.fsave = 4;      % 0:保存なし 1:fig 2:png 3:jpg 4:pdf 5:eps
 defaults.savefolder = "";  % 保存時に空ならフォルダ選択
 defaults.ftitle = false;
 defaults.fcolor = true;    % 時系列のフェーズ背景
@@ -82,8 +92,20 @@ for file = reshape(files,1,[])
         catch err
             warning('PlotLog:Target','%s: %s',target,err.message); continue;
         end
-        fig = figure('Color','w','Name',base+" / "+target,'NumberTitle','off', ...
-            'Visible',settings.visible);
+        % fig = figure('Color','w','Name',base+" / "+target,'NumberTitle','off', ...
+        %     'Visible',settings.visible);
+        % 描画対象に応じてFigureサイズを変更
+        if contains(target,"input") || contains(target,"delta_u")
+            fig_position = [100 100 1200 450]; % 入力・補償入力：横長
+        else
+            fig_position = [100 100 600 600];  % その他：正方形
+        end
+
+        fig = figure('Color','w','Name',base+" / "+target, ...
+            'NumberTitle','off', ...
+            'Visible',settings.visible, ...
+            'Units','pixels', ...
+            'Position',fig_position);
         ax = axes(fig); hold(ax,'on'); grid(ax,'on'); box(ax,'on');
         ax.FontSize = settings.fontsize;
         colors = lines(max(4,max(components)));
@@ -114,7 +136,14 @@ for file = reshape(files,1,[])
             if size(series{1},2)==3, zlabel(ax,'z [m]'); view(ax,3); end
         else
             xlabel(ax,'Time [s]'); ylabel(ax,axis_label(target),'Interpreter','none');
-            if numel(unique(t(ids)))>1, xlim(ax,[min(t(ids)) max(t(ids))]); end
+            % if numel(unique(t(ids)))>1, xlim(ax,[min(t(ids)) max(t(ids))]); end
+            if numel(unique(t(ids)))>1
+                if contains(target,"delta_u")
+                    xlim(ax,[7.00 max(t(ids))]);
+                else
+                    xlim(ax,[min(t(ids)) max(t(ids))]);
+                end
+            end
             if settings.fcolor, shade_phase(ax,t,phase,ids); end
         end
         if settings.ftitle, title(ax,base+" / "+target,'Interpreter','none'); end
@@ -250,33 +279,58 @@ if ~isempty(regexp(char(target),'^p\d*(:\d+)*$','once')), label="Position [m]";
 elseif ~isempty(regexp(char(target),'^v\d*(:\d+)*$','once')), label="Velocity [m/s]";
 elseif startsWith(target,"q"), label="Angle [rad]";
 elseif startsWith(target,"w"), label="Angular velocity [rad/s]";
-elseif contains(target,"input") || contains(target,"delta_u")
-    if ~isempty(regexp(char(target),'(?:input|delta_u)1$','once'))
+    %---------------------------補償入力のプロット-------------------------------
+
+    % elseif contains(target,"input") || contains(target,"delta_u")
+    %     if ~isempty(regexp(char(target),'(?:input|delta_u)1$','once'))
+    %         label="Thrust [N]";
+    %     elseif endsWith(target,"2:4"), label="Torque [Nm]";
+    %     else, label="Compensation Input [N], [Nm]"; end
+    % else, label=target; end
+    %---------------------------補償入力のプロット-------------------------------
+
+    %---------------------------励起入力プロtt-------------------------------
+
+elseif contains(target,"delta_u")
+    if endsWith(target,"delta_u1")
+        label="Excitation Input [N]";
+    elseif ~isempty(regexp(char(target),'delta_u[234]$','once')) ...
+            || endsWith(target,"delta_u2:4")
+        label="Excitation Input [Nm]";
+    else
+        label="Excitation Input [N], [Nm]";
+    end
+elseif contains(target,"input")
+    if endsWith(target,"input1")
         label="Thrust [N]";
-    elseif endsWith(target,"2:4"), label="Torque [Nm]";
-    else, label="Compensation Input [N], [Nm]"; end
-else, label=target; end
+    elseif endsWith(target,"2:4")
+        label="Torque [Nm]";
+    else
+        label="Input [N], [Nm]";
+    end
+    %---------------------------励起入力プロtt-------------------------------
+end
 end
 
-function shade_phase(ax,t,phase,ids)
-% フェーズが変わる度に区切るため、中断・再開にも対応する。
-edges = [1;find(diff(ids)>1 | diff(phase(ids))~=0)+1;numel(ids)+1];
-yl = ylim(ax); codes = double('tfl'); colors = [1 1 .9;.9 1 1;1 .9 1];
-for k=1:numel(edges)-1
-    ix = ids(edges(k):edges(k+1)-1); c = find(codes==phase(ix(1)),1);
-    if isempty(c) || numel(ix)<2, continue; end
-    h = patch(ax,t(ix([1 end end 1])),yl([1 1 2 2]),colors(c,:), ...
-        'EdgeColor','none','FaceAlpha',.4,'HandleVisibility','off');
-    uistack(h,'bottom');
-end
-ylim(ax,yl);
-end
+    function shade_phase(ax,t,phase,ids)
+        % フェーズが変わる度に区切るため、中断・再開にも対応する。
+        edges = [1;find(diff(ids)>1 | diff(phase(ids))~=0)+1;numel(ids)+1];
+        yl = ylim(ax); codes = double('tfl'); colors = [1 1 .9;.9 1 1;1 .9 1];
+        for k=1:numel(edges)-1
+            ix = ids(edges(k):edges(k+1)-1); c = find(codes==phase(ix(1)),1);
+            if isempty(c) || numel(ix)<2, continue; end
+            h = patch(ax,t(ix([1 end end 1])),yl([1 1 2 2]),colors(c,:), ...
+                'EdgeColor','none','FaceAlpha',.4,'HandleVisibility','off');
+            uistack(h,'bottom');
+        end
+        ylim(ax,yl);
+    end
 
-function path = unused_name(path)
-% 既に存在する保存結果を上書きしない。
-[folder,base,ext] = fileparts(path); original = base; index = 1;
-while isfile(path)
-    path = fullfile(folder,original+"_"+index+ext); index=index+1;
-end
-end
+    function path = unused_name(path)
+        % 既に存在する保存結果を上書きしない。
+        [folder,base,ext] = fileparts(path); original = base; index = 1;
+        while isfile(path)
+            path = fullfile(folder,original+"_"+index+ext); index=index+1;
+        end
+    end
 
