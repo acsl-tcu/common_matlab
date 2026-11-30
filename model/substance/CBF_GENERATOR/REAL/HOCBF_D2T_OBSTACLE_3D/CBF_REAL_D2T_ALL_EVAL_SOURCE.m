@@ -71,9 +71,30 @@ if opt.extras
     qb(1)=qb(1)-cosd(opt.bodyDeg);hc=-p(3,:);hc(1)=hc(1)-cosd(opt.cableDeg);
     if isfield(opt,'angleSDRevision') && opt.angleSDRevision==125
         aa=struct('y',y,'P',P,'o',opt,'tz',tauZ,'H',opt.angleSDPeriod);
-        ar=CBF_REAL_D2T_ANGLE_ROWS('rows',aa,w);
-        assert(max(abs(ar.h-[qb(1);hc(1)]))<1e-9,'CBF_REAL_ANGLE_SD:GeometryMismatch');
-        st=[st,ar.stages];hT=[hT,{qb,hc}];names=[names,ar.names];A=[A;ar.A];
+        cableHold=[];
+        if opt.bodyEnabled
+            ar=CBF_REAL_D2T_ANGLE_ROWS('rows',aa,w);
+            assert(abs(ar.h-qb(1))<1e-9,'CBF_REAL_ANGLE_SD:GeometryMismatch');
+            st=[st,ar.stages];hT=[hT,{qb}];names=[names,ar.names];A=[A;ar.A];
+        end
+        if opt.cableEnabled
+            % Exact same physical box and objective center as the input QP.
+            aa.lo=opt.angleInput.lo;aa.hi=opt.angleInput.hi;
+            aa.wn=opt.angleInput.wn;
+            cableClock=tic;
+            cableHold=CBF_REAL_D2T_CABLE_ANGLE_ROWS(aa);
+            cableHold.scale=max([abs(cableHold.b),sum(abs(cableHold.A).*max(abs([aa.lo,aa.hi]),[],2).',2),1e-12*ones(size(cableHold.b))],[],2);
+            cableHold.pad=1e-7*cableHold.scale;
+            cableHold.buildMs=1000*toc(cableClock);
+            % Keep a single CABLE_TILT diagnostic entry in the existing log.
+            % It is a REAL affine row, selected at the bounded nominal input;
+            % the solver imposes EVERY cableHold row, not just this entry.
+            wnBox=min(aa.hi,max(aa.lo,aa.wn));
+            [~,ii]=min((cableHold.b+cableHold.A*wnBox-cableHold.pad)./cableHold.scale);
+            cableHold.logRow=ii;
+            st=[st,{[cableHold.B0;cableHold.psi0;cableHold.b(ii)+cableHold.A(ii,:)*w]}];
+            hT=[hT,{hc}];names=[names,{'CABLE_TILT'}];A=[A;cableHold.A(ii,:)];
+        end
     else
     if opt.bodyEnabled
         st=[st,{stages(qb,opt.bodyLambda)}];hT=[hT,{qb}];names=[names,{'BODY_TILT'}];A=[A;Db(3,:)];
@@ -115,6 +136,8 @@ end
 out.geometry=geo;
 if isfield(opt,'angleSDRevision') && opt.angleSDRevision==125 && opt.extras
     out.angleSDRevision=125;
+    out.cableAngleMethod='BERNSTEIN_HOLD_TERMINAL';
+    out.cableHold=cableHold;
 end
 end
 function [h,aa,n,ss]=plane_row58(D,Q,Qo,p,delta,DC,Dp,mode,eta,fixedNormal,lambda)

@@ -154,14 +154,18 @@ try
     % Same evaluator and support function as REV58; eta held within tick.
     o.angleSDRevision=125;
     o.angleSDPeriod=dt;
+    o.angleInput=struct('lo',lo,'hi',hi,'wn',[nuNom;raw(2:3)]);
     z=CBF_REAL_D2T_ALL_EVAL(y,zeros(3,1),tauZ,P,geom,parts,o);
-    assert(isfield(z,'angleSDRevision')&&z.angleSDRevision==125,'CBF_REAL_ANGLE_SD:Regenerate','Run generate_CBF_REAL_D2T_OBSTACLE after replacing source files.');
+    assert(isfield(z,'angleSDRevision')&&z.angleSDRevision==125&&isfield(z,'cableAngleMethod')&&strcmp(z.cableAngleMethod,'BERNSTEIN_HOLD_TERMINAL'),'CBF_REAL_ANGLE_SD:Regenerate','Run generate_CBF_REAL_D2T_OBSTACLE after replacing source files.');
     angleSD124=true;
     aa124=struct('y',y,'P',P,'G',geom,'o',o,'tz',tauZ,'H',dt, ...
         'lo',lo,'hi',hi,'S',cfg.paperControlScale(:),'W',W(:),'wn',[nuNom;raw(2:3)]);
-    info.paperAngleSDMode='SIGNED_ONEPASS';
+    info.paperAngleSDMode='BODY_SIGNED_CABLE_BERNSTEIN';
+    info.paperCableAngleMethod=z.cableAngleMethod;
+    info.paperCableAngleBuildMs=0;
+    if ~isempty(z.cableHold),info.paperCableAngleBuildMs=z.cableHold.buildMs;end
     info.paperAngleSDCertified=false;
-    info.paperAngleSDStageLabels={{'BQ','FQ'},{'E','B1','B2','FL'}};
+    info.paperAngleSDStageLabels={{'BQ','FQ'},{'E','PSI','HOLD_ROW'}};
     info.proofScope='Ideal-model angle hold certificate only; obstacles/ground/tension sampled-data and recursive feasibility NOT certified';
     rows=struct('barrierBias',z.b,'barrierInfluence',z.A,'lowerStagesValid',all(z.lower>=0));
     % Legacy 5-row view only for fourth-order constraints; mixed rows logged
@@ -171,9 +175,9 @@ try
     for j=1:numel(four),rows.lowerStages(:,j)=z.stages{four(j)}(1:4);end
     info.paperStageValues=rows.lowerStages;
     info.paperCurrentH=z.h(:).';info.currentH=z.h(:);
-    info.paperAllStages=z.stages;info.paperConstraintDegree=deg;
-    info.paperAngleFinalRelativeDegree=[1;1]; % degree of BQ/B2 to w, not stage count
-    info.paperAngleStageCount=[2;4];
+    info.paperAllStages=z.stages;info.paperConstraintDegree=deg; % cable entry is stage-count index; physical degree separately below
+    info.paperAngleFinalRelativeDegree=[1;3]; % generic degree of BQ/E to w, not stage count
+    info.paperAngleStageCount=[2;3];
     info.paperAllLowerStages=z.lower;info.paperPlanePlan=z.plan;
     info.paperPlaneMethod=char(o.mode);info.constraintNames=z.names;
     info.paperFourthOrderIndices=four;
@@ -219,10 +223,17 @@ try
         info.paperAngleSDPoint=d124.fastPoint;
         info.paperAngleSDBoundCalls=d124.boundCalls;
         info.paperAngleSDIntervalCalls=d124.intervalCalls;
-        info.paperAngleSDMin=[d124.v(2);d124.v(1)]; % body, cable hold lower bounds
+        info.paperAngleSDMin=[d124.v(2);d124.v(1)]; % body FQ, cable Psi hold lower bounds
         info.paperAngleSDInitialOK=d124.angleInitialOK;
         info.paperAngleSDQPMs=qp124;
         info.paperAngleSDProofMs=d124.ms;
+        info.paperCableAngleRows=d124.cableRows;
+        info.paperCableAngleRowsKept=d124.cableRowsKept;
+        info.paperCableAnglePsiLower=d124.cablePsiLB;
+        info.paperCableAngleTerminalLower=d124.cableTerminalLB;
+        info.paperCableAngleELower=d124.cableELB;
+        info.paperCableAnglePruneMs=d124.pruneMs;
+        info.paperCableAngleSolverFlag=d124.solverFlag;
         info.solverUsed=d124.iter>0;
         info.nominalFeasible=nom124;
         if ~ok124
