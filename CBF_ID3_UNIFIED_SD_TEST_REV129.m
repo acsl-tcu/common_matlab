@@ -1,328 +1,1284 @@
-function report=CBF_ID3_CABLE_SD_TEST_REV106(inputZip)
-% REV106: independent nominal one-hold A2/B2, input-dependent remainder.
-% No MEX, no time subdivision, no project folders, no model modifications.
-% Requires REV94 ZIP and Optimization Toolbox; standard MATLAB zip/unzip.
+function report=CBF_ID3_UNIFIED_SD_TEST_REV129(horizontal,ascent,fastflight)
+% Unified one-SOCP sampled-data test; no production writes. Optimization Toolbox.
 root=fileparts(mfilename('fullpath'));
-if nargin<1||isempty(inputZip),inputZip=fullfile(root,'CBF_ID3_CABLE_CAUSE_REV94_RESULTS.zip');end
-out=fullfile(root,'CBF_ID3_CABLE_SD_REV106_RESULTS.zip');
-report=struct('status','NOT_RUN','error','','scope','Nominal one-hold; logged applied reference; input-dependent remainder and objective-seeded search box');
-rows=cell(0,24);scan=cell(0,7);timing=cell(0,13);dense=cell(0,7);errs=cell(0,5);bounds=cell(0,11);
-scratch=tempname(tempdir);[ok,msg]=mkdir(scratch);assert(ok,'REV106:TempDir','%s',msg);cl=onCleanup(@()removeScratch101(scratch)); %#ok<NASGU>
-zipIoSmoke101(root,scratch);fprintf('[REV106] ZIP I/O preflight passed.\n');
 try
- assert(isfile(inputZip),'REV106:Input','Place REV94 results ZIP beside this m-file.');unzip(inputZip,scratch);
- names={'CBF_REAL_D2T_ALL_EVAL','CBF_REAL_D2T_JET','CBF_REAL_D2T_INPUT_KERNEL','Eul2Quat','Quat2Eul','with_load_model_euler_for_HL'};
- hashes={'1947a55f118526fafe6c3d60a09a79d415d458a2430f80937b74c9f855707270','ac687a6168edd51070f36b7067eebeb09e6d7868c87f2272666444b836a780c6','d2c4721a1eb6e89966602b41057725fd50d10be2865b33a1654b71d699844c0a','e453eb4cb2d38ac7757e655092df02f67f78da74f044422d461d9ebf5e2a5488','a1a1506e5778906ee601d8e517c587f01acbcb8fb9f97529a906350dcd755e62','d1a7b7e3fec8f165b8544afa816a0562f3bcfe6c9e5f392a68a93bd950d69de4'};
- for j=1:numel(names),b=readBytes101(fullfile(scratch,['USED_',names{j},'.m']));b(b==13)=[];assert(strcmp(hashBytes101(b),hashes{j}),'REV106:Source','%s',names{j});end
- assert(exist('quadprog','file')==2||exist('quadprog','file')==6,'REV106:Toolbox');graph=loadGraph101();
- D=load(fullfile(scratch,'SNAPSHOTS.mat'),'sn','cfg','pp','H');cr=readtable(fullfile(scratch,'CROSSINGS.csv'));H=D.H;cfg=D.cfg;S=cfg.paperControlScale(:);assert(abs(H-.025)<1e-12&&cfg.cbfId==3&&all(S>0));
- valid=find(~cellfun(@isempty,D.sn));obs=valid(cellfun(@(a)~isempty(a.parts),D.sn(valid)));ci=unique(cr.index(:));ids0=intersect(valid,unique([obs(1:40:end);obs(end);ci;ci-1]));noobs=setdiff(valid,obs);ids=unique([ids0(:);noobs(1:100:end);noobs(end)]);
- opts=optimoptions('quadprog','Display','off','ConstraintTolerance',1e-10,'OptimalityTolerance',1e-10);
- modes={'FULL_CONST','FULL_INPUT','LOCAL001_INPUT','OBJECTIVE_INPUT'};tags={'A2','B2'};eligible=0;
- report.count=numel(ids);report.targetMs=3;report.deadlineMs=25;report.repeats=3;
- for ii=1:numel(ids)
-  k=ids(ii);a=D.sn{k};fprintf('[REV106] %d/%d k=%d t=%.3f\n',ii,numel(ids),k,a.t);
+ if nargin<1,horizontal=[];end;if nargin<2,ascent=[];end;if nargin<3,fastflight=[];end
+ report=run129(horizontal,ascent,fastflight);
+catch ME
+ % Capture fatal setup errors too (including missing logs/solver or selftest).
+ work=tempname;mkdir(work);cl=onCleanup(@()rmdir(work,'s')); %#ok<NASGU>
+ fid=fopen(fullfile(work,'REPORT.txt'),'w');fprintf(fid,'REV129 FATAL - no valid complete test result\n%s\n',getReport(ME,'extended','hyperlinks','off'));fclose(fid);
+ E=cell2table({ME.identifier,ME.message},'VariableNames',{'Identifier','Message'});writetable(E,fullfile(work,'ERRORS.csv'));
+ output=fullfile(root,'CBF_ID3_UNIFIED_SD_REV129_RESULTS.zip');if isfile(output),delete(output);end;zip(output,{'REPORT.txt','ERRORS.csv'},work);report=struct('fatal',true,'errors',1,'output',output);warning('REV129:Fatal','%s | %s',ME.message,output);
+end
+end
+
+function report=run129(horizontal,ascent,fastflight)
+root=fileparts(mfilename('fullpath'));
+if nargin<1||isempty(horizontal),horizontal='fa_Log(27-Nov-2026_16_39_41).mat';end
+if nargin<2||isempty(ascent),ascent='fea_Log(27-Nov-2026_16_46_23).mat';end
+if nargin<3||isempty(fastflight),fastflight='fajio_Log(27-Nov-2026_18_24_25).mat';end
+paths={horizontal,ascent,fastflight};labels={'HORIZONTAL25','ASCENT25','HORIZONTAL5'};
+for f=1:3,paths{f}=findlog126(paths{f},root,labels{f});fprintf('[REV129] %s: %s\n',labels{f},paths{f});end
+opt=optimoptions('quadprog','Display','off','ConstraintTolerance',1e-10);lp=optimoptions('linprog','Display','none');co=optimoptions('coneprog','Display','off','ConstraintTolerance',1e-10);
+P=struct('m',.762,'J',[.02237568;.02985236;.0480374],'gravity',9.81,'mL',.14,'cableL',2,'dstx',0,'dsty',0);c=cfg124();graph=loadGraph101();selftest127();unit128(graph,P,opt);unit129(P,c);
+F={};CA={};AR={};LR={};RE={};RLP={};DD={};E={};SEL={};BR={};NEXT={};warmed=false;
+for f=1:3
+ tmp=load(paths{f},'log');D=tmp.log.Data;clear tmp;L=D.agent(1);R=L.controller.result;N=numel(R);lastAudit=-inf;seen={};lastFail=false;
+ for k=1:N
+  t=NaN;
   try
-   t=tic;z=CBF_REAL_D2T_ALL_EVAL(a.y,a.w,a.tz,a.P,a.G,a.parts,a.o,a.plan);er=max([0;abs(z.A(:)-a.z.A(:))./(1+abs(a.z.A(:)));abs(z.last(:)-a.z.last(:))./(1+abs(a.z.last(:)));abs(z.lower(:)-a.z.lower(:))./(1+abs(a.z.lower(:)))]);assert(er<1e-10&&isequal(z.names,a.z.names),'REV106:Replay');
-   initSafe=all(z.lower>=0);scan(end+1,:)={k,a.t,numel(a.parts),initSafe,min(z.lower),er,1000*toc(t)};if ~initSafe,continue;end;eligible=eligible+1;
-   for imode=1:numel(modes)
-    for method=1:2
-     mode=modes{imode};tag=tags{method};
-     try
-      R=trial106(a,cfg,S,H,graph,imode,method,opts);assert(R.je<1e-9,'REV106:JetMismatch');
-      top=NaN;low=NaN;tubeEx=NaN;envRes=NaN;cert=R.cert;
-      if cert
-       [F,td,Y]=roll96(a,R.w,D.pp,H,33);[top,low]=mins96(F);[tubeEx,envRes]=audit106(R,td,Y,F);
-       if tubeEx>1e-8||envRes < -1e-7||low < -1e-7||(method==1&&top < -1e-7),cert=false;errs(end+1,:)={k,a.t,mode,tag,'DENSE_CONTRADICTION'};end
-       for j=1:numel(F),v=min(F{j},[],1);for l=1:numel(v),dense(end+1,:)={k,a.t,mode,tag,string(R.B.names{j}),l-1,v(l)};end,end
-      end
-      for j=1:numel(R.B.names),bounds(end+1,:)={k,a.t,mode,tag,string(R.B.names{j}),R.B.K(j),R.Kfinal(j),max(R.B.tube(:,2)-R.B.tube(:,1)),R.radius,R.seedNorm,R.pointPass};end
-      status=R.status;if R.cert&&~cert,status='DENSE_CONTRADICTION';end
-      rows(end+1,:)={k,a.t,mode,tag,R.radius,R.seedNorm,R.pointPass,R.qpCalls,R.cert,cert,R.gate,R.kernel,top,low,tubeEx,envRes,R.w(1),R.w(2),R.w(3),norm((R.w-a.w)./S),R.je,R.totalMs,R.linearRows,status};
-      timing(end+1,:)={k,a.t,mode,tag,1,R.prepMs,R.pointMs,R.seedMs,R.boundMs,R.qpMs,R.checkMs,R.totalMs,R.status};
-      if imode==2||imode==4
-       for rep=2:3
-        T=trial106(a,cfg,S,H,graph,imode,method,opts);timing(end+1,:)={k,a.t,mode,tag,rep,T.prepMs,T.pointMs,T.seedMs,T.boundMs,T.qpMs,T.checkMs,T.totalMs,T.status};
-        if T.cert~=R.cert||(R.cert&&norm((T.w-R.w)./S,inf)>1e-7),errs(end+1,:)={k,a.t,mode,tag,'TIMING_REPEAT_DIFFERS'};end
-       end
-      end
-     catch ME,errs(end+1,:)={k,a.t,mode,tag,string(ME.identifier)+": "+string(ME.message)};end
+   cr=at126(R,k);if ~isstruct(cr)||~isfield(cr,'cbf'),continue;end;cb=cr.cbf;
+   if ~isstruct(cb)||~isfield(cb,'paperAngleSDMode')||~isfield(cb,'paperInputLower')||isempty(cb.paperInputLower)||double(at126(D.phase,k))~=102,continue;end
+   t=double(at126(D.t,k));[r,a,err]=snapshot126(cr,cb,P,c);assert(err<1e-7,'REV128:AngleReplay','Angle row mismatch %.4g',err);H=a.H;
+   [pp,parts,G,o,plan]=setup128(L,k,a,cb,P,r);a.P=pp;
+   % Offline exact point row check, all obstacle and ground rows, even invalid initial sets.
+   [V,idx,jrow]=inputs128(a,G,parts,o,r,zeros(3,1),a.S);er=replay128(graph,V,idx,jrow,r,a.S);assert(er<1e-7,'REV128:GeometryReplay','row mismatch %.5g',er);
+   [~,ix]=angleindices128(r);iniAngle=all(cellfun(@(v)all(v(1:end-1)>=0),r.stages(ix)));iniAll=all(r.lower>=0);saved=logical(cb.success);bn=baseOK126(r,a,a.wn);sw=[cb.paperNu;cr.input(2);cr.input(3)];
+   if ~warmed,quadprog(eye(3),[-1;0;0],[1,0,0],.5,[],[],[-1;-1;-1],[1;1;1],[],opt);legacy126(r,a);warmed=true;end
+   % Baseline benchmark only, NEVER a fallback for the unified method.
+   if mod(k,2)==0,tick=tic;old=legacy126(r,a);om=1000*toc(tick);tick=tic;[u,B]=unified129(r,a,c,G,parts,o,graph,co);ms=1000*toc(tick);else,tick=tic;[u,B]=unified129(r,a,c,G,parts,o,graph,co);ms=1000*toc(tick);tick=tic;old=legacy126(r,a);om=1000*toc(tick);end
+   de=NaN;if old.ok&&saved,de=norm((old.w-sw)./a.S,inf);end;match=old.ok==saved&&(~saved||de<=1e-5)&&old.nom==logical(cb.nominalFeasible);
+   RE(end+1,:)={labels{f},k,t,H,err,er,match,de,saved,old.ok,logical(cb.nominalFeasible),old.nom}; %#ok<AGROW>
+   common=~bn||~old.ok||norm((old.w-a.wn)./a.S,inf)>1e-8;own=~bn||~u.ok||norm((u.w-a.wn)./a.S,inf)>1e-8;
+   cost=NaN;raw=NaN;if u.ok,cost=.5*sum(a.W.*((u.w-a.wn)./a.S).^2);raw=min(r.b+r.A*u.w);assert(iniAll&&all(u.lb(~isnan(u.lb))>=0)&&u.calls<=1,'REV128:FalseSuccess');end
+   F(end+1,:)={labels{f},k,t,H,saved,old.ok,iniAngle,iniAll,bn,common,own,u.ok,u.nom,u.status,om,ms,u.qpMs,u.boundMs,u.calls,u.nrows,u.nobs,u.minRatio,u.lb(1),u.lb(2),u.lb(3),u.lb(4),raw,cost,u.w(1),u.w(2),u.w(3)}; %#ok<AGROW>
+   CA(end+1,:)={labels{f},k,t,u.status,u.flag,u.calls,u.candidate(1),u.candidate(2),u.candidate(3),u.linResidual,u.coneResidual,u.candidateLB(1),u.candidateLB(2),u.candidateLB(3),u.candidateLB(4)}; %#ok<AGROW>
+   % Diagnose basic vs new angle and geometric sufficient rows OFFLINE.
+   % LP results are not used to choose any applied candidate.
+   wb=[];
+   if iniAll&&~u.ok
+    [m0,e0]=margin126(r,a,lp);m2=NaN;e2=NaN;
+    if ~isempty(B.rr),[m2,e2]=margin126(B.rr,a,lp);end
+    RLP(end+1,:)={labels{f},k,t,m0,e0,m2,e2,u.status}; %#ok<AGROW>
+   end
+   % Deterministic dense selection: first new stable obstacle, first new failure run,
+   % regular 2s stride, critical windows, and first successful recovery.
+   event=false;for j=find(startsWith(r.names,'CABLE_')&~strcmp(r.names,'CABLE_TILT')).',nm=stable127(r.names{j});if ~ismember(nm,seen),seen{end+1}=nm;event=true;end,end %#ok<AGROW>
+   critical=(f==1&&(abs(t-6.075)<.026||abs(t-43.75)<.11||abs(t-73.2)<.11||abs(t-81.225)<.11||abs(t-86.7)<.16))||(f==2&&abs(t-28.9)<.55)||(f==3&&(abs(t-42.825)<.035||abs(t-51.565)<.035||abs(t-74.095)<.06||abs(t-88.56)<.035));
+   if ~isempty(B.angle)
+    ag=B.angle;v=u.candidate;z=v./a.S;nt=nan(4,1);en=nan(2,1);
+    if all(isfinite(v)),for j=1:4,nt(j)=norm(ag.offset{j}+ag.map{j}*z)+ag.rem(j,:)*[1;abs(z(1))];end;en=ag.h-[ag.weight(1)*nt(1)^2;sum(ag.weight(2:4).*nt(2:4).^2)];end
+    AR(end+1,:)=[{labels{f},k,t},num2cell([ag.h.',reshape(ag.rem.',1,[]),nt.',en.'])]; %#ok<AGROW>
+    if critical||(~u.ok&&all(isfinite(v)))
+     for j=1:numel(B.rawb)
+      if j<=numel(r.b),nm=r.names{j};else,nm=r.names{B.rowOwner(j-numel(r.b))};end
+      LR(end+1,:)={labels{f},k,t,j,nm,B.rawb(j),B.rawA(j,1),B.rawA(j,2),B.rawA(j,3),B.sc(j),B.pad(j),B.rawb(j)+B.rawA(j,:)*v}; %#ok<AGROW>
+     end
     end
    end
-  catch ME,errs(end+1,:)={k,a.t,'STATE','',string(ME.identifier)+": "+string(ME.message)};end
+   select=(f==1&&abs(t-6.075)<1e-8)|| (event||(~u.ok&&~lastFail)||t-lastAudit>=2||(critical&&t-lastAudit>=.024));
+   if select&&iniAll
+    lastAudit=t;SEL(end+1,:)={labels{f},k,t,H,u.ok,saved,critical,event}; %#ok<AGROW>
+    try
+     % Numeric base candidate on rejected states is diagnostic ONLY.
+     if u.ok,wd=u.w;kind='UNIFIED';elseif all(isfinite(u.candidate))&&all(u.candidate>=a.lo&u.candidate<=a.hi),wd=u.candidate;kind='REJECTED_CANDIDATE_DIAGNOSTIC';else,[wb,ok]=solve119(r,a,opt,2);if ok&&baseOK126(r,a,wb),wd=wb;kind='BASE_DIAGNOSTIC';else,wd=[];kind='NONE';end,end
+     if ~isempty(wd),[dense,rows,next]=dense128(a,c,r,G,parts,o,plan,wd,B,kind,labels{f},k,t,L,D);DD=[DD;dense];BR=[BR;rows];NEXT=[NEXT;next];end %#ok<AGROW>
+    catch ME,E(end+1,:)={labels{f},k,t,'DENSE',ME.identifier,ME.message};end %#ok<AGROW>
+   end
+   lastFail=~u.ok;
+  catch ME,E(end+1,:)={labels{f},k,t,'DECISION',ME.identifier,ME.message};end %#ok<AGROW>
+  if mod(k,500)==0,fprintf('[REV129] %s %d/%d\n',labels{f},k,N);end
  end
- report.eligible=eligible;report.replayed=size(scan,1);report.attemptedRows=size(rows,1);report.errors=size(errs,1);report.status='COMPLETED_INPUT_DEPENDENT_ONE_HOLD';if report.replayed~=numel(ids)||size(rows,1)~=8*eligible||~isempty(errs),report.status='PARTIAL_INPUT_DEPENDENT_ONE_HOLD';end
- report.note='FULL_CONST: new physical tube with uniform remainder. FULL_INPUT and LOCAL001_INPUT: input-dependent lower bound; LOCAL001 is diagnostic only. OBJECTIVE_INPUT: point tube fast path, else nominal-tube surrogate seed QP and one final input-dependent domain QP. No repeated domain expansion. Search failures do not establish physical infeasibility. All timing includes actual path, excludes dense audit.';
-catch ME,report.status='FAILED_OR_INCOMPLETE';report.error=getReport(ME,'extended','hyperlinks','off');end
+ clear D L R
+end
+assert(~isempty(F),'REV129:NoRecords','No valid test records; inspect exact input logs.');
+T=tab126(F,{'Flight','Index','Time','H','SavedOK','OldOK','AngleInitialOK','AllInitialOK','BaseNominalOK','CommonRepair','OwnRepair','UnifiedOK','NominalOK','Status','OldMs','DecisionMs','SOCPMs','BoundMs','SOCPCalls','Rows','Obstacles','MinDomainRatio','BodyLB','CableLB','ObstaclePsi3LB','GroundPsi3LB','RawMin','Cost','Nu','TauX','TauY'});
+C={};U={};for f=1:3
+ m=strcmp(T.Flight,labels{f})&T.Time>0;
+ C(end+1,:)={labels{f},nnz(m),nnz(m&T.SavedOK),nnz(m&T.AllInitialOK),nnz(m&T.SavedOK&T.AllInitialOK),nnz(m&T.UnifiedOK),nnz(m&T.UnifiedOK&~T.SavedOK),nnz(m&~T.UnifiedOK&T.SavedOK&T.AllInitialOK),nnz(m&~T.AngleInitialOK),nnz(m&T.AngleInitialOK&~T.AllInitialOK),nnz(m&T.NominalOK)}; %#ok<AGROW>
+ for sc=1:5
+  z=m;switch sc,case 1,scope='ALL';case 2,scope='COMMON_REPAIR';z=z&T.CommonRepair;case 3,scope='COMMON_REPAIR_ALL_INITIAL_VALID';z=z&T.CommonRepair&T.AllInitialOK;case 4,scope='OWN_REPAIR';z=z&T.OwnRepair;case 5,scope='OLD_FAILED_ALL_INITIAL_VALID';z=z&~T.SavedOK&T.AllInitialOK;end
+  for j=1:2,if j==1,name='OLD_LOCAL';v=T.OldMs(z);success=T.OldOK(z);else,name='UNIFIED_SOCP';v=T.DecisionMs(z);success=T.UnifiedOK(z);end
+   p=stats126(v);U(end+1,:)=[{labels{f},name,scope,nnz(z),nnz(success)},num2cell(p),{nnz(v>1000*T.H(z))}]; %#ok<AGROW>
+  end
+ end
+end
+names={'DETAIL.csv','COMPARISON.csv','TIMING_SUMMARY.csv','REPLAY.csv','LP_DIAGNOSTICS.csv','DENSE.csv','BOUND_AUDIT.csv','NEXT_STATE.csv','AUDIT_SELECTION.csv','ERRORS.csv','CANDIDATE.csv','ANGLE_CHORD.csv','LINEAR_ROWS.csv'};
+tables={T,tab126(C,{'Flight','N','SavedSuccess','AllInitialValid','SavedSuccessAllInitialValid','UnifiedSuccess','RecoveredSavedFailure','LostSavedSuccessAllInitialValid','AngleInitialInvalid','OtherInitialInvalid','NominalOK'}),tab126(U,{'Flight','Method','Scope','N','Success','MeanMs','MedianMs','P95Ms','MaxMs','Over3ms','Over25ms','OverActualDt'}),tab126(RE,{'Flight','Index','Time','H','AngleError','GeometryError','OldMatch','InputDiff','SavedOK','OldOK','SavedNom','OldNom'}),tab126(RLP,{'Flight','Index','Time','BasicMargin','BasicFlag','WithGeometrySDMargin','WithGeometrySDFlag','Status'}),tab126(DD,{'Flight','Index','Time','H','Kind','Name','MinPhysicalH','MinTargetB','MinTopF','EndTargetB','CertifiedLB','MinChordGap','MinTargetMinusLB'}),tab126(BR,{'Flight','Index','Time','Kind','Name','StartB','StartF','SlopeLB','EndBracket','CertificateLB','MinDenseF','MinDenseB','MinChordGap'}),tab126(NEXT,{'Flight','Index','Time','Kind','Name','PredictedEndB','NextLoggedB','NextMinusPrediction'}),tab126(SEL,{'Flight','Index','Time','H','UnifiedOK','SavedOK','Critical','Event'}),tab126(E,{'Flight','Index','Time','Area','Identifier','Message'}),tab126(CA,{'Flight','Index','Time','Status','SolverFlag','SOCPCalls','CandidateNu','CandidateTauX','CandidateTauY','MinLinearNormalized','MinAngleNormalized','BodyLB','CableLB','ObstaclePsi3LB','GroundPsi3LB'}),tab126(AR,{'Flight','Index','Time','HeightBody','HeightCable','RemBody0','RemBodyNu','RemV0','RemVNu','RemZ0','RemZNu','RemE0','RemENu','NormBody','NormV','NormZ','NormE','EndBody','EndCable'}),tab126(LR,{'Flight','Index','Time','Row','Name','Bias','ANu','ATauX','ATauY','Scale','Pad','RawResidual'})};
+work=tempname;mkdir(work);cl=onCleanup(@()rmdir(work,'s')); %#ok<NASGU>
+for j=1:numel(names),writetable(tables{j},fullfile(work,names{j}));end
+fid=fopen(fullfile(work,'SCOPE.txt'),'w');fprintf(fid,['REV129 single SOCP; offline logged-state replay, not closed loop. No production writes.\n','Same original 21-state model, gains and physical input domain. All initial lower stages nonnegative. One convex problem: base F0 rows, direct angle barrier chord via norm epigraphs, and REV128 geometry/ground integrated slope rows. No local radius or alternate solve. First cone solve cold time included. Exact nominal feasible point skips solver (objective zero).\n','The geometry lower envelope is unchanged from REV128 except consistent row margins. Angle chord uses candidate-dependent exact thrust-rate bound and affine initial vector jets, with global angular remainder constants. Direct BQ/B2 positivity suffices, not continuous top F positivity.\n','ANGLE_CHORD stores norm/remainder/end values for every constructed envelope; LINEAR_ROWS stores full rows for critical windows and rejected finite candidates.\n','LP checks are offline BASE and BASE+GEOMETRY only; they do not test the angle cones. Dense base diagnostic input is never applied. NaN slope for angles is intentional. Rejected finite candidates are recorded.\n','Binary64 inflation is not formal directed rounding. Conditional one-hold proof under fixed mass, taut model, unit states, static geometry; no recursive feasibility, robustness, estimator/sensor activation guarantee. Dense ODE is audit, not proof.\n','Decision timing includes bound and cone construction/solve/check; excludes loading, replay, old benchmark, LP/dense; no hard WCET.\n']);for f=1:3,fprintf(fid,'%s: %s\n',labels{f},paths{f});end;fclose(fid);
+fid=fopen(fullfile(work,'REPORT.txt'),'w');fprintf(fid,'REV129: one SOCP, no alternate online method\n');fprintf(fid,'Records %d; successes %d; errors %d; max solver calls %d\n',height(T),nnz(T.UnifiedOK),height(tables{10}),max([0;T.SOCPCalls]));fprintf(fid,'See COMPARISON.csv, TIMING_SUMMARY.csv, CANDIDATE.csv and SCOPE.txt.\n');fclose(fid);names=[names,{'SCOPE.txt','REPORT.txt'}];output=fullfile(root,'CBF_ID3_UNIFIED_SD_REV129_RESULTS.zip');if isfile(output),delete(output);end;zip(output,names,work);report=struct('comparison',tables{2},'timing',tables{3},'errors',height(tables{10}),'output',output);disp(report.comparison);fprintf('[REV129] errors %d: %s\n',report.errors,output);
+end
+
+function [u,B]=unified129(r,a,c,G,parts,o,graph,opt)
+% One convex SOCP; only a feasible original nominal point skips the solver.
+% Auxiliary variables bound norms, not additional physical inputs.
+u=struct('ok',false,'nom',false,'status','UNSET','w',nan(3,1),'candidate',nan(3,1),'qpMs',0,'boundMs',0,'calls',0,'nrows',0,'nobs',numel(parts),'minRatio',NaN,'lb',nan(1,4),'flag',NaN,'linResidual',NaN,'coneResidual',NaN,'candidateLB',nan(1,4));
+B=struct('rr',[],'rowOwner',[],'L',[],'C',[],'D',[],'lo',[],'hi',[],'B0',[],'lambda',[],'angle',[],'sc',[],'pad',[],'rawA',[],'rawb',[]);
+if ~all(r.lower>=0),if ~initial126(r),u.status='ANGLE_INITIAL_INVALID';else,u.status='GEOMETRY_INITIAL_INVALID';end;return;end
+bt=tic;
 try
- writeResult106(root,out,scratch,rows,scan,timing,dense,errs,bounds,report);
-catch ME
- recovery=fullfile(root,'CBF_ID3_CABLE_SD_REV106_RECOVERY.mat');report.resultWriteError=getReport(ME,'extended','hyperlinks','off');save(recovery,'rows','scan','timing','dense','errs','bounds','report');fprintf(2,'[REV106] ZIP write failed. Saved %s\n',recovery);rethrow(ME);
-end
-disp(report);fprintf('Result ZIP: %s\n',out);
-end
-function writeResult106(root,out,scratch,rows,scan,timing,dense,errs,bounds,report)
-writetable(cell2table(rows,'VariableNames',{'index','time','mode','method','radius','seedNorm','pointPass','qpCalls','certificate','denseGate','gateMin','kernelOK','minTop','minLower','tubeExcess','envelopeResidual','nu','tauX','tauY','normalizedDelta','initialJetError','totalMs','linearRows','status'}),fullfile(scratch,'COMPARE.csv'));
-writetable(cell2table(scan,'VariableNames',{'index','time','parts','initialSafe','initialLowerMin','replayError','prepMs'}),fullfile(scratch,'SCAN.csv'));
-writetable(cell2table(timing,'VariableNames',{'index','time','mode','method','repeat','prepMs','pointMs','seedMs','boundMs','qpMs','checkMs','totalMs','status'}),fullfile(scratch,'TIMING.csv'));
-writetable(cell2table(dense,'VariableNames',{'index','time','mode','method','row','stage','min33'}),fullfile(scratch,'DENSE_MIN.csv'));
-writetable(cell2table(errs,'VariableNames',{'index','time','mode','method','error'}),fullfile(scratch,'ERRORS.csv'));
-writetable(cell2table(bounds,'VariableNames',{'index','time','mode','method','row','boxK','candidateK','maxTubeWidth','radius','seedNorm','pointPass'}),fullfile(scratch,'BOUNDS.csv'));
-save(fullfile(scratch,'REPORT.mat'),'report');writeBytes101(fullfile(scratch,'REPORT.txt'),unicode2native(sprintf('%s\n%s\n',report.status,evalc('disp(report)')),'UTF-8'));
-names={'COMPARE.csv','SCAN.csv','TIMING.csv','DENSE_MIN.csv','ERRORS.csv','BOUNDS.csv','REPORT.mat','REPORT.txt'};zp=[tempname(root),'.zip'];cl=onCleanup(@()deleteFiles101({zp})); %#ok<NASGU>
-zip(zp,names,scratch);hashes=cell(size(names));for j=1:numel(names),f=fullfile(scratch,names{j});hashes{j}=hashBytes101(readBytes101(f));delete(f);end
-unzip(zp,scratch);for j=1:numel(names),assert(strcmp(hashBytes101(readBytes101(fullfile(scratch,names{j}))),hashes{j}),'REV106:ZipVerify');end
-[ok,msg]=movefile(zp,out,'f');assert(ok,'REV106:ZipMove','%s',msg);
-end
-function R=trial106(a,cfg,S,H,graph,mode,method,opts)
-allT=tic;t=tic;
-z=CBF_REAL_D2T_ALL_EVAL(a.y,a.w,a.tz,a.P,a.G,a.parts,a.o,a.plan);assert(all(z.lower>=0));K=CBF_REAL_D2T_INPUT_KERNEL(a.y(20),a.y(21),H,cfg.paperThrustBounds);assert(K.ok);tb=cfg.paperTorqueBounds;lo=[K.nu(1);tb(1:2,1)];hi=[K.nu(2);tb(1:2,2)];assert(all(a.w>=lo&a.w<=hi)&&a.tz>=tb(3,1)&&a.tz<=tb(3,2));
-P=prepare106(a,S,H,lo,hi,graph);je=checkInitial(P,z,S);assert(je<1e-9);prepMs=1000*toc(t);
-pointMs=0;seedMs=0;boundMs=0;qpMs=0;checkMs=0;radius=Inf;seedNorm=NaN;pointPass=false;nqp=0;nr=0;d=[];w=nan(3,1);gate=NaN;kernel=false;cert=false;status='NOT_SOLVED';Kf=nan(numel(P.names),1);
-if mode==4
- t=tic;B=bound106(P,a,H,a.w,a.w,graph,true);E=endpoint106(B,method);E=constantEnd106(E,B,method,B.K);pointPass=B.lowerOK&&min([B.F0(:,1,1);E(:,1,1)])>=0;pointMs=1000*toc(t);
- if pointPass
-  radius=0;seedNorm=0;w=a.w;Kf=B.K;t=tic;[cert,gate,kernel]=verify106(B,method,w,a,cfg,H,lo,hi,true);checkMs=1000*toc(t);status='POINT_GATE';if ~cert,status='POINT_GATE_FAIL';end
- else
-  t=tic;[A,b]=linearRows(P.F0,E,P.domain,2);[seed,flag,n]=solve101(A,b,P.domain,opts,P.lowerOK);nqp=nqp+n;seedMs=1000*toc(t);
-  if isempty(seed)||flag<=0,status='SEED_FAIL';
-  else
-   seedNorm=norm(seed);rr=inorm(iv(seed));radius=rr(2);plo=max(lo,a.w-S*radius);phi=min(hi,a.w+S*radius);
-   t=tic;B=bound106(P,a,H,plo,phi,graph,false);boundMs=1000*toc(t);t=tic;[d,n,nr]=solveInput106(B,method,opts);nqp=nqp+n;qpMs=1000*toc(t);
+ [lo,hi,ok]=contract128(r,a);if ~ok,u.status='BASE_INTERVAL_INFEASIBLE';u.boundMs=1000*toc(bt);return;end
+ u.minRatio=min((hi-lo)./max(a.hi-a.lo,realmin));C=lo+(hi-lo)/2;D=max(C-lo,hi-C);
+ [B0,lam]=targets128(r,c);[~,iax]=angleindices128(r);
+ [ang,ok]=angle129(a,c,lo,hi);if ~ok,u.status='ANGLE_CHORD_HEIGHT_INFEASIBLE';u.boundMs=1000*toc(bt);return;end
+ [V,idx,jrow]=inputs128(a,G,parts,o,r,C,D);L=nan(numel(r.b),4,8);
+ if ~isempty(idx)
+  X=V(1:21,:,1);nd=[-double(D>0),double(D>0)];Z=physicalTube106(X,C,D,nd,a.H,a.P,a.tz);
+  V0=V(:,:,1);rhs=aff(evalgraph(graph.rhs,V0),nd);V0(1:21,:)=Z;acc=aff(evalgraph(graph.state2,V0),nd);
+  Y=ia(ia(X,im([0,a.H],rhs)),im(im(iv(.5),isq([0,a.H])),acc));Z=intersectBox(Z,Y);
+  V(1:21,:,:)=repmat(Z,1,1,size(V,3));if isempty(parts),SS=evalgraph(graph.slope_extra,V(:,:,1));else,SS=evalgraph128(graph.slope_obs,V);end
+  for j=1:numel(idx),v=reshape(SS(jrow(j,1),:,:,jrow(j,2)),1,4,2);L(idx(j),:,:)=signrows121(v);end
+ end
+ rawA=r.A;rawb=r.b;owner=[];ix=D>0;
+ for i=idx(:).'
+  [b0,b1]=weights127(lam(i),a.H);
+  for j=1:8
+   sl=zeros(1,3);sl(ix)=L(i,find(ix)+1,j)./D(ix).';ar=b0*r.A(i,:)+b1*sl;br=B0(i)+b0*r.b(i)+b1*(L(i,1,j)-sl*C);
+   rawA(end+1,:)=ar;rawb(end+1,1)=br;owner(end+1,1)=i; %#ok<AGROW>
   end
  end
-else
- plo=lo;phi=hi;if mode==3,radius=.01;plo=max(lo,a.w-S*radius);phi=min(hi,a.w+S*radius);end
- t=tic;B=bound106(P,a,H,plo,phi,graph,false);boundMs=1000*toc(t);t=tic;
- if mode==1,E=constantEnd106(endpoint106(B,method),B,method,B.K);[A,b]=linearRows(B.F0,E,B.domain,2);[d,~,n]=solve101(A,b,B.domain,opts,B.lowerOK);nr=size(A,1);
- else,[d,n,nr]=solveInput106(B,method,opts);end
- nqp=nqp+n;qpMs=1000*toc(t);
+ sc=max([abs(rawb),max(abs(rawA.*a.S.'),[],2),1e-12*ones(size(rawb))],[],2);
+ pad=5e-8*sc;rr=r;rr.A=rawA;rr.b=rawb-pad;
+ B=struct('rr',rr,'rowOwner',owner,'L',L,'C',C,'D',D,'lo',lo,'hi',hi,'B0',B0,'lambda',lam,'angle',ang,'sc',sc,'pad',pad,'rawA',rawA,'rawb',rawb);
+ u.nrows=size(rawA,1)+2;u.boundMs=1000*toc(bt);
+catch ME,u.status=['BOUND_UNPROVEN:',ME.identifier];u.boundMs=1000*toc(bt);return;end
+% Exact nominal optimum of this SAME problem if all constraints pass.
+[ok,lb,lr,cr]=check129(r,a,a.wn,B);w=a.wn;
+if ~ok
+ tick=tic;u.calls=1;
+ try
+  [w,u.flag]=solvecone129(a,B,opt);
+ catch ME,u.status=['SOCP_EXCEPTION:',ME.identifier];u.qpMs=1000*toc(tick);return;end
+ u.qpMs=1000*toc(tick);
+ if numel(w)~=3||any(~isfinite(w)),u.status='SOCP_NO_FINITE_CANDIDATE';return;end
+ [ok,lb,lr,cr]=check129(r,a,w,B);
 end
-if ~pointPass&&~isempty(d)
- t=tic;w=min(max(B.w0+B.S.*d,B.lo),B.hi);[cert,gate,kernel,Kf]=verify106(B,method,w,a,cfg,H,lo,hi,mode==1);checkMs=1000*toc(t);status='FINAL_GATE';if ~cert,status='FINAL_GATE_FAIL';end
-elseif ~pointPass&&strcmp(status,'NOT_SOLVED'),status='QP_FAIL';end
-R=struct('cert',cert,'gate',gate,'kernel',kernel,'w',w,'je',je,'status',status,'B',B,'Kfinal',Kf,'radius',radius,'seedNorm',seedNorm,'pointPass',pointPass,'qpCalls',nqp,'linearRows',nr,'prepMs',prepMs,'pointMs',pointMs,'seedMs',seedMs,'boundMs',boundMs,'qpMs',qpMs,'checkMs',checkMs,'totalMs',1000*toc(allT));
+u.candidate=w;u.linResidual=lr;u.coneResidual=cr;
+ob=find(startsWith(r.names,'CABLE_')&~strcmp(r.names,'CABLE_TILT'));g=find(strcmp(r.names,'GROUND_CABLE'));
+u.candidateLB(1:2)=lb(iax);if ~isempty(ob),u.candidateLB(3)=min(lb(ob));end;if ~isempty(g),u.candidateLB(4)=min(lb(g));end
+if u.calls==1&&u.flag<=0,u.status='SOCP_SOLVER_REJECT';return;end
+if ~ok,u.status='FINAL_SAME_CONSTRAINT_REJECT';return;end
+u.ok=true;u.w=w;u.nom=isequal(w,a.wn);u.status='UNIFIED_CERTIFIED';u.lb=u.candidateLB;
 end
-function E=endpoint106(B,m)
-if m==1,E=B.Abase;else,E=B.Bbase;end
-end
-function f=fac106(B,m)
-if m==1,f=B.facA;else,f=B.facB;end
-end
-function E=constantEnd106(E,B,m,K)
-f=fac106(B,m);E(:,1,:)=reshape(isub(col(E,1),im(f,iv(K))),size(E,1),1,2);
-end
-function [d,nqp,nr]=solveInput106(B,m,opts)
-% One affine lower envelope on the entire selected domain. No time OR
-% input subdivision; QP dimension stays three. d_i^2 <= r_i*abs(d_i),
-% with r_i determined by actual domain. Eight sign vertices give the
-% exact linear representation of the resulting absolute-value terms.
-D=B.domain;E=endpoint106(B,m);fac=fac106(B,m);n=size(E,1);d=[];nqp=0;nr=0;if ~B.lowerOK,return;end
-[A0,b0]=uniformAffine(B.F0,D);[A1,b1]=uniformAffine(E,D);C=E;
-for j=1:4,C(:,j,:)=reshape(ia(col(E,j),im(fac,col(B.Q,j))),n,1,2);end
-L=C(:,2:4,1);U=C(:,2:4,2);mid=(L+U)/2;err=max(abs(mid-L),abs(mid-U));err=err+eps(abs(err));
-% Curvature lower bound: Q0 + ell*d - err*|d| - beta*d^2.
-% For off-diagonal q_ij d_i d_j use |d_i d_j| <= (d_i^2+d_j^2)/2.
-beta=max(0,-B.Q(:,[5,8,10],1));pairs=[1 2;1 3;2 3];ix=[6,7,9];
-for j=1:3
- c=max(abs(col(B.Q,ix(j))),[],2);c=im(iv(.5),iv(c));for k=pairs(j,:),v=ia(iv(beta(:,k)),c);beta(:,k)=v(:,2);end
-end
-r=max(abs(D),[],2);pen=zeros(n,3);
-for j=1:3,v=ia(iv(err(:,j)),im(im(fac,iv(beta(:,j))),iv(r(j))));pen(:,j)=v(:,2);end
-A=[A0;A1];b=[b0;b1];
-% Every sign combination is required: min_s (mid+s.*pen)'d.
-for k=0:7
- s=2*bitget(k,1:3)-1;V=C;V(:,1,:)=reshape(iv(C(:,1,1)),n,1,2);
- for j=1:3,V(:,j+1,:)=reshape(ia(iv(mid(:,j)),iv(s(j)*pen(:,j))),n,1,2);end
- [AA,bb]=uniformAffine(V,D);A=[A;AA];b=[b;bb]; %#ok<AGROW>
-end
-nr=size(A,1);[d,~,nqp]=solve101(A,b,D,opts,B.lowerOK);
-end
-function [cert,g,kernel,K]=verify106(B,m,w,a,cfg,H,lo,hi,useConstant)
-D=deltaInterval101(B,w);inside=all(w>=B.lo&w<=B.hi)&&all(D(:,1)>=B.domain(:,1)&D(:,2)<=B.domain(:,2));
-if useConstant,K=B.K;if isempty(B.Q),assert(isequal(w,B.w0),'REV106:PointOnly');end;else,K=curvatureK106(B.Q,D);end
-E=constantEnd106(endpoint106(B,m),B,m,K);g=min([linearInterval(B.F0,D);linearInterval(E,D)]);kernel=CBF_REAL_D2T_INPUT_KERNEL(a.y(20),a.y(21),H,cfg.paperThrustBounds,w(1))&&all(w>=lo&w<=hi);cert=inside&&B.lowerOK&&g>=0&&kernel;
-end
-function K=curvatureK106(Q,D)
-m=[isq(D(1,:));im(D(1,:),D(2,:));im(D(1,:),D(3,:));isq(D(2,:));im(D(2,:),D(3,:));isq(D(3,:))];R=aff(Q(:,1:4,:),D);for j=1:6,R=ia(R,im(col(Q,j+4),m(j,:)));end;K=max(0,-R(:,1));
-end
-function [ex,res]=audit106(R,t,Y,F)
-B=R.B;L=B.tube(:,1).';U=B.tube(:,2).';ex=max([0;reshape((L-Y)./(1+abs(Y)),[],1);reshape((Y-U)./(1+abs(Y)),[],1)]);D=deltaInterval101(B,R.w);p0=linearInterval(B.F0,D);p1=linearInterval(B.C,D);res=Inf;
-for j=1:numel(F),env=p0(j)+t*p1(j)-.5*R.Kfinal(j)*t.^2;v=F{j}(:,end);res=min(res,min((v-env)./(1+abs(v)+abs(env))));end
-end
-function B=prepare106(a,S,H,lo,hi,graph)
-% Shared point jets and RHS generated from the same physical recurrence.
-assert(strcmp(char(a.o.mode),'CENTER')&&a.o.cableObstacleEnabled&&~a.o.droneSphereEnabled&&~a.o.loadSphereEnabled&&~a.o.tensionEnabled&&a.o.extras,'REV106:Scope');assert(numel(a.parts)<=1,'REV106:Parts');
-assert(eps(0)>0&&realmin*eps>0,'REV106:Binary64');P=a.P;G=a.G;w=a.w(:);S=S(:);lo=lo(:);hi=hi(:);X=iv(a.y(:));X(1:4,:)=idiv(X(1:4,:),inorm(X(1:4,:)));X(14:16,:)=idiv(X(14:16,:),inorm(X(14:16,:)));
-assert(P.m>0&&P.mL>=0&&P.cableL>0&&all(P.J(:)>0)&&G.cableAxisLong>=G.cableAxisShort&&G.cableAxisShort>0&&all(S>0)&&all(lo<=hi));
-if isempty(a.parts),suffix='extra';ob=zeros(15,1);obsNames={};else
- suffix='obs';part=a.parts(1);assert(isfield(part,'center'));
- if strcmp(char(part.kind),'sphere')
-  if isfield(part,'params'),ax=repmat(part.params.radius,3,1);else,ax=repmat(part.radius,3,1);end;R=eye(3);
- else
-  assert(strcmp(char(part.kind),'ellipsoid'));if isfield(part,'params'),ax=part.params.axes(:);else,ax=part.axes(:);end
-  if isfield(part,'R'),R=part.R;else,R=eye(3);end
- end
- assert(all(ax>0)&&isequal(size(R),[3 3]));ob=[part.center(:);ax;reshape(R.',9,1)];label='obstacle1';if isfield(part,'obstacleName'),label=char(part.obstacleName);elseif isfield(part,'name'),label=char(part.name);end;obsNames={['CABLE_1_',label]};
-end
-par=iv([P.m;P.mL;P.cableL;P.gravity;P.J(:);a.tz;P.dstx;P.dsty;G.cableAxisShort;G.cableAxisLong;G.cableCenterFromLoad;0;0;a.o.groundZ]);par(14,:)=icosdeg(a.o.bodyDeg);par(15,:)=icosdeg(a.o.cableDeg);
-lam=[a.o.obsLambda(:);a.o.bodyLambda(:);a.o.cableLambda(:);a.o.groundLambda(:)];assert(numel(lam)==14&&all(lam>0));V=[X;iv(w);iv(S);par;iv(ob);iv(lam)];assert(size(V,1)==72);
-keep=[true(1,numel(obsNames)),a.o.bodyEnabled,a.o.cableEnabled,a.o.groundEnabled];names=[obsNames,{'BODY_TILT','CABLE_TILT','GROUND_CABLE'}];r=[4*ones(1,numel(obsNames)),2,4,4];last=[a.o.obsLambda(end)*ones(1,numel(obsNames)),a.o.bodyLambda(end),a.o.cableLambda(end),a.o.groundLambda(end)];nr=numel(r);names=names(keep);r=r(keep);last=last(keep);assert(isequal(names(:),a.z.names(:)));
-J=evalgraph(graph.(['pointRhs_',suffix]),V);J=reshape(J,12*nr+84,2);I=permute(reshape(J(1:12*nr,:),[12,nr,2]),[2,1,3]);I=I(keep,:,:);Fstart=permute(reshape(J(12*nr+1:end,:),[4,21,2]),[2,1,3]);C=I(:,9:12,:);I=I(:,1:8,:);F0=I(:,5:8,:);n=numel(r);lowerOK=true;prev=zeros(n,2);
-for j=1:n,v=reshape(I(j,1:r(j),:),r(j),2);lowerOK=lowerOK&&all(v(:,1)>=0);prev(j,:)=v(end,:);end
-EA=zeros(size(F0));EB=EA;fa=repmat(im(iv(.5),isq(iv(H))),n,1);fb=zeros(n,2);
-for j=1:n
- A=reshape(F0(j,:,:),4,2);L=reshape(C(j,:,:),4,2);[I0,I1,I2]=weighted(H,last(j));ea=ia(A,im(iv(H),L));eb=ia(im(I0,A),im(I1,L));eb(1,:)=ia(eb(1,:),prev(j,:));EA(j,:,:)=reshape(ea,1,4,2);EB(j,:,:)=reshape(eb,1,4,2);fb(j,:)=im(iv(.5),I2);
-end
-B=struct('V',V,'X',X,'suffix',suffix,'keep',keep,'Fstart',Fstart,'F0',F0,'C',C,'Abase',EA,'Bbase',EB,'facA',fa,'facB',fb,'lowerOK',lowerOK,'initial',I,'domain',domain106(lo,hi,w,S),'names',{names},'r',r,'w0',w,'S',S,'lo',lo,'hi',hi);
-end
-function D=domain106(lo,hi,w,S)
-Dl=idiv(isub(iv(lo),iv(w)),iv(S));Dh=idiv(isub(iv(hi),iv(w)),iv(S));D=[Dl(:,1),Dh(:,2)];
-end
-function B=bound106(P,a,H,lo,hi,graph,pointOnly)
-B=P;B.lo=lo;B.hi=hi;D=domain106(lo,hi,P.w0,P.S);B.domain=D;
-Z=physicalTube106(P.X,P.w0,P.S,D,H,a.P,a.tz);
-% One direct Taylor intersection, not the former two Picard refinements.
-% Original physical equations, all held inputs in this domain.
-V=P.V;V(1:21,:)=Z;Acc=aff(evalgraph(graph.state2,V),D);Fstart=aff(P.Fstart,D);Y=ia(ia(P.X,im([0,H],Fstart)),im(im(iv(.5),isq([0,H])),Acc));Z=intersectBox(Z,Y);V(1:21,:)=Z;B.tube=Z;
-if pointOnly
- assert(isequal(lo,P.w0)&&isequal(hi,P.w0),'REV106:Point');Q=evalgraph(graph.(['curv_const_',P.suffix]),V);Q=Q(P.keep,:,:);B.K=max(0,-col(Q,1));B.K=B.K(:,1);B.Q=[];
-else
- Q=evalgraph(graph.(['curv_',P.suffix]),V);B.Q=Q(P.keep,:,:);B.K=curvatureK106(B.Q,D);
-end
-end
-function Z=physicalTube106(X,w,S,D,H,P,tz)
-% Analytical enclosing tube: energy and componentwise Euler angular rates,
-% then a tighter cable angular acceleration from the cross-product angle.
-U=ia(iv(w),im(iv(S),D));hh=iv(H);T0=X(20,:);q0=X(21,:);T1=ia(T0,im(im(iv(.5),hh),q0));T2=ia(ia(T0,im(hh,q0)),im(im(iv(.5),isq(hh)),U(1,:)));Tb=hull(hull(T0,T1),T2);Tmax=iv(max(abs(Tb)));ml=im(iv(P.m),iv(P.cableL));M=ia(iv(P.m),iv(P.mL));J=iv(P.J(:));
-E0=isqrt(isum(im(J,isq(X(5:7,:)))));tau=[U(2:3,:);iv(tz)];W=ia(E0,im(hh,inorm(idiv(tau,isqrt(J)))));wc=idiv(W,isqrt(J));wn=idiv(W,isqrt(iv(min(P.J(:)))));om=X(5:7,:);ta=iv(max(abs(tau),[],2));O=zeros(3,2);
-for i=1:3
- j=mod(i,3)+1;k=mod(i+1,3)+1;dif=isub(J(j,:),J(k,:));dif=iv(max(abs(dif)));O(i,:)=idiv(ia(ta(i,:),im(dif,im(iv(wc(j,2)),iv(wc(k,2))))),J(i,:));
-end
-omrad=im(hh,iv(O(:,2)));omBox=ia(om,[-omrad(:,2),omrad(:,2)]);omBox=intersectBox(omBox,[-wc(:,2),wc(:,2)]);wc2=iv(max(abs(omBox),[],2));ww=inorm(wc2);wn=iv(min(wn(2),ww(2)));
-q=X(1:4,:);p=X(14:16,:);b=[im(iv(2),ia(im(q(2,:),q(4,:)),im(q(1,:),q(3,:))));im(iv(2),isub(im(q(3,:),q(4,:)),im(q(1,:),q(2,:))));ia(isub(isub(isq(q(1,:)),isq(q(2,:))),isq(q(3,:))),isq(q(4,:)))];
-Wl0=inorm(X(17:19,:));base=idiv(Tmax,ml);Wl=ia(Wl0,im(hh,base));cr=inorm(cross106(p,b));ang=ia(cr,im(hh,ia(Wl,wn)));ld=im(base,iv(min(1,ang(2))));Wl=ia(Wl0,im(hh,ld));
-acc=ia(inorm(iv([P.dstx;P.dsty;-P.gravity])),idiv(ia(Tmax,im(ml,isq(Wl))),M));qrad=im(im(iv(.5),hh),wn);prad=im(hh,Wl);wlrad=im(hh,ld);vrad=im(hh,acc);posrad=ia(im(hh,iv(max(abs(X(11:13,:)),[],2))),im(im(iv(.5),isq(hh)),acc));
-r=[repmat(qrad(2),4,1);zeros(3,1);posrad(:,2);repmat(vrad(2),3,1);repmat(prad(2),3,1);repmat(wlrad(2),3,1);0;0];Z=ia(X,[-r,r]);Z(5:7,:)=omBox;Z(20,:)=Tb;Z(21,:)=ia(q0,im([0,H],U(1,:)));Z([1:4,14:16],1)=max(-1,Z([1:4,14:16],1));Z([1:4,14:16],2)=min(1,Z([1:4,14:16],2));assert(all(Z(:,1)<=Z(:,2)));
-end
-function r=cross106(a,b)
-r=zeros(3,2);for i=1:3,j=mod(i,3)+1;k=mod(i+1,3)+1;r(i,:)=isub(im(a(j,:),b(k,:)),im(a(k,:),b(j,:)));end
-end
-function e=checkInitial(B,z,S)
-e=0;for j=1:numel(B.names)
- v=z.stages{j}(:);r=B.r(j);I=reshape(B.initial(j,:,:),8,2);q=I([1:r,5],:);A=I(6:8,:);want=z.A(j,:).'.*S;
- e=max([e;abs(mean(q,2)-v)./(1+abs(v));abs(mean(A,2)-want)./(1+abs(want))]);
-end
-end
-function [AA,bb]=linearRows(F,E,D,family)
-% Narrow initial coefficient intervals are reduced to one affine row per
-% barrier by bounding coefficient-roundoff over the entire input domain.
-% A2/B2 have only narrow point coefficient intervals, so exactly two rows
-% per barrier. A1/B1 keep all 8 endpoint coefficient corners for sharpness.
-[AA,bb]=uniformAffine(F,D);
-if family==2
- [A,b]=uniformAffine(E,D);AA=[AA;A];bb=[bb;b];return;
-end
-V=E;for k=0:7
- j=1+bitget(k,1:3);A=zeros(size(V,1),3);for l=1:3,A(:,l)=V(:,l+1,j(l));end
- AA=[AA;A];bb=[bb;V(:,1,1)]; %#ok<AGROW>
-end
-end
-function [A,b]=uniformAffine(C,D)
-l=C(:,2:4,1);u=C(:,2:4,2);A=(l+u)/2;loss=zeros(size(A,1),1);
-for j=1:3
- e=max(abs(A(:,j)-l(:,j)),abs(A(:,j)-u(:,j)));e=e+eps(abs(e));r=max(abs(D(j,:)));q=e*r;q=q+eps(abs(q));loss=loss+q;loss=loss+eps(abs(loss));
-end
-b=C(:,1,1)-loss;b=b-eps(abs(b));
-end
-function [d,flag,nqp]=solve101(A,b,D,opts,lowerOK)
-nqp=0;d=[];flag=-20;if ~lowerOK,return;end
-s=max([abs(b),max(abs(A),[],2),1e-9*ones(size(b))],[],2);AA=A./s;bb=b./s;
-if all(D(:,1)<=0&D(:,2)>=0)&&all(bb>=1e-10),d=zeros(3,1);flag=1;return;end
-nqp=1;[d,~,flag]=quadprog(eye(3),zeros(3,1),-AA,bb-1e-10,[],[],D(:,1),D(:,2),[],opts);
-if isempty(d)||flag<=0||any(~isfinite(d)),d=[];end
-end
-function D=deltaInterval101(B,w)
-D=zeros(3,2);for j=1:3
- x=w(j)-B.w0(j);l=x-eps(abs(x));u=x+eps(abs(x));l=l/B.S(j);u=u/B.S(j);D(j,:)=[l-eps(abs(l)),u+eps(abs(u))];
-end
-end
-function l=linearInterval(C,D)
-l=C(:,1,1);for j=1:3
- a=C(:,j+1,1);b=C(:,j+1,2);m=min([a*D(j,1),a*D(j,2),b*D(j,1),b*D(j,2)],[],2);m=m-eps(abs(m));l=l+m;l=l-eps(abs(l));
-end
-end
-function [F,t,Y]=roll96(a,w,pp,H,n)
-% Exact original 24-state generated RHS with quadratic thrust profile.
-pp(20)=a.P.mL;pp(1)=a.P.m;pp(6:8)=a.P.J(:).';pp(9)=a.P.gravity;pp(21)=a.P.cableL;
-y=a.y;p=y(14:16);pd=cross(y(17:19),p);x=[y(8:10)-a.P.cableL*p;Quat2Eul(y(1:4));y(11:13)-a.P.cableL*pd;y(5:7);y(8:19)];
-t=linspace(0,H,n).';rhs=@(s,x)with_load_model_euler_for_HL(x,[y(20)+y(21)*s+.5*w(1)*s^2;w(2:3);a.tz],pp);
-[~,xx]=ode45(rhs,t,x,odeset('RelTol',1e-11,'AbsTol',1e-12));F=cell(size(a.z.names));Y=zeros(n,21);
-for j=1:numel(F),F{j}=zeros(n,numel(a.z.stages{j}));end
-for i=1:n
- s=t(i);x=xx(i,:).';q=Eul2Quat(x(4:6));q=q/norm(q);if q(:).'*y(1:4)<0,q=-q;end;p=x(19:21);p=p/norm(p);
- yy=[q;x(10:18);p;x(22:24);y(20)+y(21)*s+.5*w(1)*s^2;y(21)+w(1)*s];
- Y(i,:)=yy(:).';z=CBF_REAL_D2T_ALL_EVAL(yy,w,a.tz,a.P,a.G,a.parts,a.o,a.plan);assert(isequal(z.names,a.z.names));
- for j=1:numel(F),F{j}(i,:)=z.stages{j}(:).';end
-end
-end
-function [t,l]=mins96(F),t=Inf;l=Inf;for j=1:numel(F),t=min(t,min(F{j}(:,end)));x=F{j}(:,1:end-1);l=min(l,min(x(:)));end,end
 
-function Z=intersectBox(Z,Y),Z=[max(Z(:,1),Y(:,1)),min(Z(:,2),Y(:,2))];assert(all(Z(:,1)<=Z(:,2)),'REV101:Tube','Empty tube intersection');end
-function C=evalgraph(g,X)
-% Generated sparse DAG, vectorized by topological layer/op. No runtime
-% symbolic differentiation, per-input sampling or repeated flow evaluation.
-V=zeros(double(g.n),2);V(g.inp(:,1),:)=X(g.inp(:,2),:);V(g.con(:,1),:)=iv(g.con(:,2));
+function [A,ok]=angle129(a,c,lo,hi)
+% Direct continuous-hold lower chord for the ORIGINAL barriers.
+% For a vector g, ||g(s)|| <= (1-s/H)||g0|| + (s/H)(||g0+H*gdot0||+H^2*M/2).
+% M is a bound on ||gddot||; affine in p=|nu|/S(1) below.
+% Convexity of squared norm then bounds BQ and B2 below by a chord.
+y=a.y;P=a.P;H=a.H;J=P.J;ml=P.m*P.cableL;Tr=ml/(2*c.cL);R=rot119(y(1:4));b=R(:,3);om=y(5:7);q=y(14:16);ol=y(17:19);T=y(20);Td=y(21);ez=[0;0;1];
+% Uniform angular constants on the whole physical/base-enclosing input box.
+tm=[max(abs([lo(2:3),hi(2:3)]),[],2);abs(a.tz)];
+O=(sqrt(sum(J.*om.^2))+H*sqrt(sum(tm.^2./J)))/sqrt(min(J));
+g=(J([2 3 1])-J([3 1 2]))./J;Od=norm(tm./J)+norm(g)*O^2/2;Odd=2*norm(g)*O*Od;
+Ot=min(O,norm(om(1:2))+H*Od);b1=Ot;b2=O*Ot+Od;b3=O*b2+2*Od*Ot+O*Od+Odd;
+[tl,th,~,~]=thrusttube122(T,Td,H,lo(1),hi(1));Tm=max(abs([tl,th]));
+% Candidate-dependent exact thrust-rate envelope: |Tdot(s)| <= |Td|+H*|nu|.
+% Coefficient pairs represent constant + coefficient*|nu/S1|.
+TdM=[abs(Td),H*a.S(1)];Nu=[0,a.S(1)];
+F1=TdM+[Tm*b1,0];F2=Nu+2*b1*TdM+[Tm*b2,0];F3=3*b1*Nu+3*b2*TdM+[Tm*b3,0];
+% qdot, qddot, q^(3), q^(4) bounds from original cable dynamics.
+f0=T*b;olD=Tm/ml;OL=norm(ol)+H*olD;
+% Uniform tighten using max F1 on the enclosure (not a guessed local box).
+pmax=max(abs([lo(1),hi(1)]))/a.S(1);F1max=F1*[1;pmax];
+olD=min(olD,(norm(cross(q,f0))+H*(OL*Tm+F1max))/ml);OL=min(OL,norm(ol)+H*olD);
+V=OL;Ac=olD+OL*V;olDD=([V*Tm,0]+F1)/ml;Je=olDD+[2*olD*V+OL*Ac,0];
+olDDD=([Ac*Tm,0]+2*V*F1+F2)/ml;Sn=olDDD+3*V*olDD+[3*olD*Ac,0]+OL*Je;
+Zdd=F2/Tr+c.kap*Je;Edd=F3/Tr+c.kap*Sn+Je/c.mu+c.kb*Zdd;
+% Exact initial values/derivatives, affine in NORMALIZED original input z.
+v=cross(ol,q);old=-cross(q,f0)/ml;ac=cross(old,q)+cross(ol,v);
+od0=([0;0;a.tz]-cross(om,J.*om))./J;odA=[zeros(3,1),[a.S(2)/J(1);0;0],[0;a.S(3)/J(2);0]];
+bd=R*cross(om,ez);bdd0=R*(cross(om,cross(om,ez))+cross(od0,ez));bddA=R*[odA(2,:);-odA(1,:);zeros(1,3)];
+fd0=Td*b+T*bd;fdd0=2*Td*bd+T*bdd0;fddA=[a.S(1)*b,zeros(3,2)]+T*bddA;
+oldd0=-(cross(v,f0)+cross(q,fd0))/ml;jerk=cross(oldd0,q)+2*cross(old,v)+cross(ol,ac);
+z0=f0/Tr-ez-c.kap*v;zd0=fd0/Tr-c.kap*ac;e0=zd0-v/c.mu+c.kb*z0;ed0=fdd0/Tr-c.kap*jerk-ac/c.mu+c.kb*zd0;
+% Height chord uses exact first derivative and global second derivative norm.
+hQ=b(3)-cosd(a.o.bodyDeg)+H*bd(3)-.5*H^2*b2;
+hL=-q(3)-cosd(a.o.cableDeg)-H*v(3)-.5*H^2*Ac;
+A=struct('h',[hQ;hL],'offset',{{om(1:2)+H*od0(1:2),v+H*ac,z0+H*zd0,e0+H*ed0}},'map',{{H*odA(1:2,:),zeros(3,3),zeros(3,3),H*fddA/Tr}},'rem',.5*H^2*[Odd,0;Je;Zdd;Edd],'weight',[c.cQ;c.cL;.5*c.mu;.5*c.nuB]);
+% Practical binary64 inflation; exact arithmetic proof is distinct.
+A.rem=A.rem+128*eps(max(1,abs(A.rem)));A.h=A.h-128*eps(max(1,abs(A.h)));
+A.pad=5e-8*max(abs(A.h),1e-12);ok=all(isfinite([A.h;A.rem(:);A.weight]))&&all(A.h>=A.pad)&&all(A.weight>0);
+end
+
+function [w,flag]=solvecone129(a,B,opt)
+% x=[normalized w(3); p=abs(nu/S1); tQ,tv,tz,te; objective norm].
+% All 7 cones and all linear rows are included at once, no alternative solve.
+n=9;A=B.angle;sc=B.sc;lin=[-(B.rawA.*a.S.')./sc,zeros(numel(sc),6)];rhs=(B.rawb-B.pad)./sc;
+l=zeros(2,n);l(:,1)=[1;-1];l(:,4)=-1;lin=[lin;l];rhs=[rhs;0;0];
+for j=1:4
+ M=zeros(numel(A.offset{j}),n);M(:,1:3)=A.map{j};d=zeros(n,1);d(4)=-A.rem(j,2);d(4+j)=1;
+ cc=secondordercone(M,-A.offset{j},d,A.rem(j,1));if j==1,C=cc;else,C(j)=cc;end
+end
+% Direct body/cable norm-square epigraphs: ||sqrt(weight).*t|| <= sqrt(h-pad).
+M=zeros(1,n);M(5)=sqrt(A.weight(1));C(5)=secondordercone(M,0,zeros(n,1),-sqrt(A.h(1)-A.pad(1)));
+M=zeros(3,n);M(:,6:8)=diag(sqrt(A.weight(2:4)));C(6)=secondordercone(M,zeros(3,1),zeros(n,1),-sqrt(A.h(2)-A.pad(2)));
+M=zeros(3,n);M(:,1:3)=diag(sqrt(a.W));d=zeros(n,1);d(9)=1;C(7)=secondordercone(M,sqrt(a.W).*a.wn./a.S,d,0);
+f=zeros(n,1);f(9)=1;lo=[B.lo./a.S;zeros(6,1)];hi=[B.hi./a.S;max(abs([B.lo(1),B.hi(1)]))/a.S(1);inf(5,1)];
+[x,~,flag]=coneprog(f,C,lin,rhs,[],[],lo,hi,opt);w=nan(3,1);if numel(x)==n,w=x(1:3).*a.S;end
+end
+
+function [ok,lb,lr,cr]=check129(r,a,w,B)
+% Canonical physical residuals, using exactly the same coefficients/pads.
+% Solver tightening is 5e-8; allow at most 1e-9 normalized solver error AND
+% require nonnegative unpadded physical residuals. No new pad at final check.
+[lb,~,~,endA]=cert129(r,a,w,B);raw=B.rawb+B.rawA*w;
+lr=min((raw-B.pad)./B.sc);cr=min((endA-B.angle.pad)./max(abs(B.angle.h),1e-12));
+ok=all(isfinite([w;lb;raw;lr;cr]))&&all(w>=B.lo&w<=B.hi)&&all(raw>=0)&&all(endA>=0)&&all(lb>=0)&&lr>=-1e-9&&cr>=-1e-9;
+end
+
+function [lb,sl,fin,endA]=cert129(r,a,w,B)
+n=numel(r.b);lb=nan(n,1);sl=lb;fin=lb;[~,iax]=angleindices128(r);
+A=B.angle;z=w./a.S;p=abs(z(1));t=zeros(4,1);for j=1:4,t(j)=norm(A.offset{j}+A.map{j}*z)+A.rem(j,:)*[1;p];end
+endA=A.h-[A.weight(1)*t(1)^2;sum(A.weight(2:4).*t(2:4).^2)];fin(iax)=endA;lb(iax)=min(B.B0(iax),endA);
+xi=zeros(3,1);ix=B.D>0;xi(ix)=(w(ix)-B.C(ix))./B.D(ix);F=r.b+r.A*w;
+for i=unique(B.rowOwner(:)).'
+ sl(i)=min(reshape(B.L(i,1,:),[],1)+reshape(B.L(i,2:4,:),3,[]).'*xi);rows=numel(r.b)+find(B.rowOwner==i);fin(i)=min(B.rawb(rows)+B.rawA(rows,:)*w);lb(i)=exp(-B.lambda(i)*a.H)*min(B.B0(i),fin(i));
+end
+end
+
+function [lo,hi,ok]=contract128(r,a)
+% Necessary bound propagation; every point satisfying the original rows is
+% in every enclosing box. Relax rows before propagation for numerical slack.
+lo=a.lo;hi=a.hi;A=r.A;bb=r.b+1e-7*scale126(r,a);ok=true;
+for it=1:3
+ for j=1:3
+  other=setdiff(1:3,j);z=iv(bb);for k=other,v=im(iv(A(:,k)),repmat([lo(k),hi(k)],numel(bb),1));z=ia(z,iv(v(:,2)));end
+  p=A(:,j)>0;n=A(:,j)<0;
+  if any(p),v=idiv(ineg(z(p,:)),iv(A(p,j)));lo(j)=max(lo(j),max(v(:,1)));end
+  if any(n),v=idiv(ineg(z(n,:)),iv(A(n,j)));hi(j)=min(hi(j),min(v(:,2)));end
+  if lo(j)>hi(j),ok=false;return;end
+ end
+end
+end
+function [j,ix]=angleindices128(r)
+ix=[find(strcmp(r.names,'BODY_TILT'),1);find(strcmp(r.names,'CABLE_TILT'),1)];assert(numel(ix)==2);j=ix;
+end
+function [B,lam]=targets128(r,c)
+n=numel(r.b);B=zeros(n,1);lam=16*ones(n,1);
+for i=1:n,v=r.stages{i};B(i)=v(end-1);if strcmp(r.names{i},'BODY_TILT'),lam(i)=c.kQ;elseif strcmp(r.names{i},'CABLE_TILT'),lam(i)=c.kb;else,assert(numel(v)==5,'REV128:Degree');end,end
+end
+function [P,parts,G,o,plan]=setup128(L,k,a,cb,P0,r)
+P=P0;P.mL=mass127(L,k,P0.mL);se=at126(L.sensor.result,k);world=se.cbfObservedWorld;parts=world.parts;assert(isempty(world.dynamicIndices),'REV128:Static');
+geo=cb.paperGeometry;assert(numel(geo)==1&&strcmp(geo.type,'CABLE'),'REV128:Geometry');q=a.y(14:16);frac=dot(q,a.y(8:10)-geo.center(:))/P.cableL;Q=double(geo.Q);long=sqrt(q.'*Q*q);short=sqrt((trace(Q)-long^2)/2);assert(abs(frac-.5)<1e-7&&rel126(Q,short^2*eye(3)+(long^2-short^2)*q*q.')<1e-7,'REV128:Shape');
+G=struct('cableCenterFromLoad',frac,'cableAxisShort',short,'cableAxisLong',long);plan=cb.paperPlanePlan;assert(strcmp(plan.mode,'CENTER'),'REV128:Plan');
+o=struct('mode','CENTER','obsLambda',[2;4;8;16],'groundLambda',[2;4;8;16],'groundZ',geo.groundZ,'cableObstacleEnabled',true,'droneSphereEnabled',false,'loadSphereEnabled',false,'offset',0,'extras',false,'groundEnabled',logical(geo.groundActive));
+[~,ix]=angleindices128(r);assert(numel(parts)+double(o.groundEnabled)+2==numel(r.b)&&numel(ix)==2,'REV128:UnsupportedRows');
+end
+function [V,idx,jrow]=inputs128(a,G,parts,o,r,C,D)
+P=a.P;X=iv(a.y);X(1:4,:)=idiv(X(1:4,:),inorm(X(1:4,:)));X(14:16,:)=idiv(X(14:16,:),inorm(X(14:16,:)));
+par=iv([P.m;P.mL;P.cableL;P.gravity;P.J(:);a.tz;P.dstx;P.dsty;G.cableAxisShort;G.cableAxisLong;G.cableCenterFromLoad;0;0;o.groundZ]);par(14,:)=icosdeg(a.o.bodyDeg);par(15,:)=icosdeg(a.o.cableDeg);
+lam=iv([o.obsLambda;2;2;1;2;8;16;o.groundLambda]);K=max(1,numel(parts));V=zeros(72,2,K);idx=[];jrow=zeros(0,2);
+for j=1:K
+ ob=zeros(15,1);if ~isempty(parts),pt=parts(j);[~,~,label]=obstacle_shape(pt,j);if strcmp(pt.kind,'sphere'),ax=repmat(pt.params.radius,3,1);R=eye(3);else,ax=pt.params.axes(:);R=pt.R;end;ob=[pt.center(:);ax;reshape(R.',9,1)];i=find(strcmp(r.names,sprintf('CABLE_%d_%s',j,label)));assert(numel(i)==1,'REV128:ObstacleName');idx(end+1,1)=i;jrow(end+1,:)=[1,j];end %#ok<AGROW>
+ V(:,:,j)=[X;iv(C);iv(D);par;iv(ob);lam];
+end
+if o.groundEnabled,i=find(strcmp(r.names,'GROUND_CABLE'));assert(numel(i)==1);idx(end+1,1)=i;jrow(end+1,:)=[3+double(~isempty(parts)),1];end
+end
+function e=replay128(graph,V,idx,jrow,r,S)
+if isempty(idx),e=0;return;end
+if any(jrow(:,1)==1),I=evalgraph128(graph.init_obs,V);else,I=evalgraph(graph.init_extra,V(:,:,1));end
+e=0;for j=1:numel(idx),i=idx(j);v=mean(reshape(I(jrow(j,1),:,:,jrow(j,2)),8,2),2);want=[r.stages{i}(1:4);r.b(i);(r.A(i,:).*S.').'];e=max(e,rel126(v,want));end
+end
+function C=evalgraph128(g,X)
+% Batch all active obstacles through the SAME DAG. No input sampling.
+K=size(X,3);V=zeros(double(g.n),2,K);V(g.inp(:,1),:,:)=X(g.inp(:,2),:,:);V(g.con(:,1),:,:)=repmat(iv(g.con(:,2)),1,1,K);
 for k=1:numel(g.groups)
- a=g.groups{k};u=V(a(:,3),:);op=a(1,1);nonneg=false;
+ a=g.groups{k};u=V(a(:,3),:,:);op=a(1,1);nonneg=false;
  switch op
- case 1,v=V(a(:,4),:);l=u(:,1)+v(:,1);h=u(:,2)+v(:,2);
- case 2,V(a(:,2),:)=-u(:,[2 1]);continue;
+ case 1,v=V(a(:,4),:,:);l=u(:,1,:)+v(:,1,:);h=u(:,2,:)+v(:,2,:);
+ case 2,V(a(:,2),:,:)=-u(:,[2 1],:);continue;
  case {3,4}
-  v=V(a(:,4),:);
-  if op==4
-   assert(all(v(:,1)>0|v(:,2)<0),'REV101:Divide','Graph denominator includes zero.');l=1./v(:,2);h=1./v(:,1);v=[l-eps(abs(l)),h+eps(abs(h))];
-  end
-  p=[u(:,1).*v(:,1),u(:,1).*v(:,2),u(:,2).*v(:,1),u(:,2).*v(:,2)];assert(all(isfinite(p(:))),'REV101:GraphOverflow');l=min(p,[],2);h=max(p,[],2);
- case 5,p=u.*u;l=min(p,[],2);l(u(:,1)<=0&u(:,2)>=0)=0;h=max(p,[],2);nonneg=true;
- case 6,assert(all(u(:,1)>=0),'REV101:Sqrt','Graph negative radicand.');l=sqrt(u(:,1));h=sqrt(u(:,2));nonneg=true;
- otherwise,error('REV101:GraphOp');
- end
- l=l-eps(abs(l));h=h+eps(abs(h));if nonneg,l=max(0,l);end;V(a(:,2),:)=[l,h];
+  v=V(a(:,4),:,:);if op==4,assert(all(v(:,1,:)>0|v(:,2,:)<0,'all'),'REV128:Divide');l=1./v(:,2,:);h=1./v(:,1,:);v=cat(2,l-eps(abs(l)),h+eps(abs(h)));end
+  p=cat(2,u(:,1,:).*v(:,1,:),u(:,1,:).*v(:,2,:),u(:,2,:).*v(:,1,:),u(:,2,:).*v(:,2,:));l=min(p,[],2);h=max(p,[],2);
+ case 5,p=u.*u;l=min(p,[],2);l(u(:,1,:)<=0&u(:,2,:)>=0)=0;h=max(p,[],2);nonneg=true;
+ case 6,assert(all(u(:,1,:)>=0,'all'),'REV128:Sqrt');l=sqrt(u(:,1,:));h=sqrt(u(:,2,:));nonneg=true;
+ otherwise,error('REV128:GraphOp');end
+ l=l-eps(abs(l));h=h+eps(abs(h));if nonneg,l=max(0,l);end;V(a(:,2),:,:)=cat(2,l,h);
 end
-assert(all(isfinite(V(:)))&&all(V(:,1)<=V(:,2)),'REV101:GraphInterval');
-C=permute(reshape(V(g.out,:),[double(g.shape(:).'),2]),[2 1 3]);
+assert(all(isfinite(V),'all')&&all(V(:,1,:)<=V(:,2,:),'all'),'REV128:GraphInterval');C=permute(reshape(V(g.out(:),:,:),[double(g.shape(:).'),2,K]),[2,1,3,4]);
 end
-function v=col(C,j),v=reshape(C(:,j,:),size(C,1),2);end
-function v=aff(C,D),v=col(C,1);for j=1:3,v=ia(v,im(col(C,j+1),D(j,:)));end,end
-function [I,J,K]=weighted(H,k)
-% Positive exponential series with outward-rounded tail; k*H<=1.
-x=im(iv(k),iv(H));assert(x(1)>=0&&x(2)<=1,'REV101:WeightedRange');a=iv(1);I=iv(0);J=I;K=I;
-for n=0:16,I=ia(I,idiv(a,iv(n+1)));J=ia(J,idiv(a,iv(n+2)));K=ia(K,idiv(a,iv(n+3)));a=idiv(im(a,x),iv(n+1));end
-r=im(iv(2),a);I=im(iv(H),ia(I,[0,r(2)]));J=im(isq(iv(H)),ia(J,[0,r(2)]));K=im(im(isq(iv(H)),iv(H)),ia(K,[0,r(2)]));
+function [DD,BR,NX]=dense128(a,c,r,G,parts,o,plan,w,B,kind,label,k,t,L,D)
+H=a.H;s=linspace(0,H,81);[~,Y]=ode45(@(tt,y)rhs127(y,a.P,w,a.tz),s,a.y,odeset('RelTol',1e-11,'AbsTol',1e-13));n=numel(r.b);target=zeros(81,n);top=target;ph=target;[~,iax]=angleindices128(r);
+for j=1:81
+ b=a;b.y=norm127(Y(j,:).');z=anglefast119(b,w,c);for i=1:2,ph(j,iax(i))=z.h(i);target(j,iax(i))=z.stages{i}(end-1);top(j,iax(i))=z.stages{i}(end);end
+ if ~isempty(parts),v=obs127(b.y,w,a.tz,a.P,G,parts,o,plan);for i=1:numel(v.names),ii=find(strcmp(r.names,v.names{i}));ph(j,ii)=v.h(i);target(j,ii)=v.stages{i}(4);top(j,ii)=v.stages{i}(5);end,end
+ if o.groundEnabled,ii=find(strcmp(r.names,'GROUND_CABLE'));J=jet127(b.y(1:19),b.y(20),b.y(21),w(1),[w(2:3);a.tz],a.P);X=J.extendedTaylor;qq=X(16,:);zg=X(10,:)-G.cableCenterFromLoad*a.P.cableL*qq;zg(1)=zg(1)-o.groundZ;ss=(G.cableAxisLong^2-G.cableAxisShort^2)*mul_series49(qq,qq);ss(1)=ss(1)+G.cableAxisShort^2;v=stages(zg-jetsqrt(ss),o.groundLambda);ph(j,ii)=v(1);target(j,ii)=v(4);top(j,ii)=v(5);end
 end
-function r=icosdeg(d)
-assert(isscalar(d)&&d>=0&&d<=90);p=[3.141592653589793,3.141592653589793+eps(3.141592653589793)];x=idiv(im(iv(d),p),iv(180));x2=isq(x);r=iv(1);term=r;
-for k=1:14,term=idiv(im(ineg(term),x2),iv((2*k-1)*(2*k)));r=ia(r,term);end
-term=idiv(im(ineg(term),x2),iv(29*30));b=max(abs(term));r=ia(r,[-b,b]);
+[B0,~]=targets128(r,c);F0=r.b+r.A*w;assert(rel126(target(1,:).',B0)<1e-7&&rel126(top(1,:).',F0)<1e-7,'REV128:DenseInitial');lb=nan(n,1);sl=lb;fin=lb;if ~isempty(B.angle)&&all(w>=B.lo&w<=B.hi),[lb,sl,fin]=cert129(r,a,w,B);end
+DD={};BR={};NX={};for i=1:n
+ gap=NaN;if isfinite(sl(i)),gap=min(top(:,i)-F0(i)-s(:)*sl(i));end
+ nm=stable127(r.names{i});DD(end+1,:)={label,k,t,H,kind,nm,min(ph(:,i)),min(target(:,i)),min(top(:,i)),target(end,i),lb(i),gap,min(target(:,i))-lb(i)};BR(end+1,:)={label,k,t,kind,nm,B0(i),F0(i),sl(i),fin(i),lb(i),min(top(:,i)),min(target(:,i)),gap}; %#ok<AGROW>
+ if strcmp(kind,'UNIFIED'),assert((isnan(gap)||gap>=-1e-6*max(1,max(abs(top(:,i)))))&&min(target(:,i))>=lb(i)-1e-6*max(1,abs(lb(i))),'REV128:DenseBoundViolation','%s %.6g %.6g',nm,gap,min(target(:,i))-lb(i));end
+ if k<numel(L.controller.result),cn=at126(L.controller.result,k+1);if isstruct(cn)&&isfield(cn,'cbf')&&isfield(cn.cbf,'paperAllStages')&&abs(double(at126(D.t,k+1))-t-H)<1e-7,nn=cellfun(@stable127,cellstr(string(cn.cbf.constraintNames(:))),'UniformOutput',false);jj=find(strcmp(nn,nm));if numel(jj)==1,v=cn.cbf.paperAllStages{jj};NX(end+1,:)={label,k,t,kind,nm,target(end,i),v(end-1),v(end-1)-target(end,i)};end,end,end %#ok<AGROW>
 end
-function c=iv(x),x=double(x(:));c=[x,x];end
-function c=out(l,h)
-assert(all(isfinite(l(:)))&&all(isfinite(h(:)))&&all(l(:)<=h(:)),'REV101:Interval');c=[l-eps(abs(l)),h+eps(abs(h))];assert(all(isfinite(c(:))),'REV101:Overflow');
 end
-function c=ia(a,b),c=out(a(:,1)+b(:,1),a(:,2)+b(:,2));end
-function c=ineg(a),c=-a(:,[2 1]);end
-function c=isub(a,b),c=ia(a,ineg(b));end
-function c=im(a,b),v=[a(:,1).*b(:,1),a(:,1).*b(:,2),a(:,2).*b(:,1),a(:,2).*b(:,2)];c=out(min(v,[],2),max(v,[],2));end
-function c=idiv(a,b),assert(all(b(:,1)>0|b(:,2)<0),'REV101:Divide','Interval denominator includes zero.');c=im(a,out(1./b(:,2),1./b(:,1)));end
-function c=isq(a),aa=a.*a;l=min(aa,[],2);l(a(:,1)<=0&a(:,2)>=0)=0;c=out(l,max(aa,[],2));c(:,1)=max(0,c(:,1));end
-function c=isqrt(a),assert(all(a(:,1)>=0),'REV101:Sqrt','Negative interval radicand.');c=out(sqrt(a(:,1)),sqrt(a(:,2)));c(:,1)=max(0,c(:,1));end
-function c=hull(a,b),c=[min(a(:,1),b(:,1)),max(a(:,2),b(:,2))];end
-function c=isum(a),c=iv(0);for k=1:size(a,1),c=ia(c,a(k,:));end;c(:,1)=max(0,c(:,1));end
-function c=inorm(a),c=isqrt(isum(isq(a)));end
+function unit128(graph,P,opt)
+% Deterministic synthetic graph batch equality and slope check with original RHS.
+a=struct('y',[1;0;0;0;.1;-.2;.05;0;0;1;0;.5;.1;0;0;-1;.1;.2;0;8.85;.2],'P',P,'tz',.03,'o',struct('bodyDeg',40,'cableDeg',60),'S',[100;1;1]);
+G=struct('cableAxisShort',.2,'cableAxisLong',1.02,'cableCenterFromLoad',.5);p=struct('kind','ellipsoid','center',[1;4;3],'params',struct('axes',[2;2;3]),'R',eye(3),'name','unit');o=struct('obsLambda',[2;4;8;16],'groundLambda',[2;4;8;16],'groundZ',0,'groundEnabled',true);r=struct('names',{{'CABLE_1_unit','GROUND_CABLE'}});C=[100;.1;-.2];D=a.S;[V,~,~]=inputs128(a,G,p,o,r,C,D);Z=evalgraph128(graph.slope_obs,repmat(V,1,1,2));z=evalgraph(graph.slope_obs,V);assert(isequal(Z(:,:,:,1),z)&&isequal(Z(:,:,:,2),z),'REV128:BatchSelfTest');
+d=[.5;-.4;.6];w=C+D.*d;dy=rhs127(a.y,P,w,a.tz);h=1e-6;vp=V;vm=V;vp(1:21,:)=iv(a.y+h*dy);vm(1:21,:)=iv(a.y-h*dy);ip=mean(evalgraph(graph.init_obs,vp),3);im0=mean(evalgraph(graph.init_obs,vm),3);exact=mean(z,3)*[1;d];fd=(ip(:,5:8)-im0(:,5:8))*[1;d]/(2*h);assert(rel126(exact,fd)<1e-6,'REV128:SlopeSelfTest');
+% Bound propagation must retain all known feasible test points.
+for i=1:12,rr=struct('A',[1,2,-1;-1,1,2;3,-1,1],'b',[.4;.3;.2]);aa=struct('lo',[-2;-2;-2],'hi',[2;2;2],'S',[1;1;1]);[lo,hi,ok]=contract128(rr,aa);assert(ok&&all(lo<=0&hi>=0),'REV128:ContractSelfTest');end
+end
 
-% Archived REV94 source: CBF_REAL_D2T_ALL_EVAL (local scope).
-function out=CBF_REAL_D2T_ALL_EVAL(y,w,tauZ,P,G,parts,opt,plan)
+function selftest127()
+% Independent analytic linear-chord test, including sign reversal and tiny H.
+for H=[.025,.005,1e-6]
+ for k=[4,16]
+  [b0,b1]=weights127(k,H);s=linspace(0,H,1001);for L=[-100,0,20]
+   B=.2;F=.03;z=B+cumtrapz(s,exp(k*s).*(F+s*L));lb=min(B,B+b0*F+b1*L);assert(min(z)>=lb-1e-7,'REV127:IntegralSelfTest');
+   assert(abs(b0-integral(@(t)exp(k*t),0,H))<1e-11&&abs(b1-integral(@(t)t.*exp(k*t),0,H))<1e-11,'REV127:WeightSelfTest');
+  end
+ end
+end
+end
+
+function [b0,b1]=weights127(k,H)
+% positive moments; series avoids cancellation for small kH.
+x=k*H;b0=expm1(x)/k;
+if abs(x)<1e-3,b1=H^2*(.5+x/3+x^2/8+x^3/30+x^4/144+x^5/840);else,b1=(x*exp(x)-expm1(x))/k^2;end
+end
+
+
+function key=stable127(n)
+key=regexprep(char(n),'^CABLE_[0-9]+_','CABLE_');
+end
+
+function m=mass127(L,k,default)
+% Read per-record estimator mass; fallback is allowed only if exact replay passes.
+m=default;try,es=at126(L.estimator.result,k);v=double(es.state.mL);if isscalar(v)&&isfinite(v)&&v>0,m=v;end;catch,end
+end
+
+function y=norm127(y)
+y=y(:);y(1:4)=y(1:4)/norm(y(1:4));y(14:16)=y(14:16)/norm(y(14:16));
+end
+
+function dx=rhs127(y,P,w,tz)
+Q=y(1:4);om=y(5:7);q=y(14:16);ol=y(17:19);R=rot119(Q);f=y(20)*R(:,3);v=cross(ol,q);J=P.J;
+dx=zeros(21,1);dx(1:4)=.5*[-dot(Q(2:4),om);Q(1)*om+cross(Q(2:4),om)];dx(5:7)=([w(2:3);tz]-cross(om,J.*om))./J;dx(8:10)=y(11:13);
+dx(11:13)=((dot(q,f)-P.m*P.cableL*dot(v,v))/(P.m+P.mL))*q-[0;0;P.gravity];dx(14:16)=v;dx(17:19)=-cross(q,f)/(P.m*P.cableL);dx(20:21)=[y(21);w(1)];
+end
+
+function path=findlog126(request,root,label)
+% Exact-name search only: never substitute a different flight or newest log.
+request=char(request);
+if isfile(request),[ok,at]=fileattrib(request);assert(ok);path=at.Name;return;end
+[folder,stem,ext]=fileparts(request);name=[stem,ext];
+if ~isempty(folder)
+ candidate=fullfile(root,request);
+ if isfile(candidate),[ok,at]=fileattrib(candidate);assert(ok);path=at.Name;return;end
+ error('REV126:ExplicitLogMissing','%s log path not found: %s',label,request);
+end
+% Prefer the same root used by LOGGER, then script/current parent Data roots.
+roots={fullfile(pwd,'Data'),fullfile(root,'Data')};
+loggerPath=which('LOGGER');
+if ~isempty(loggerPath),roots{end+1}=fullfile(fileparts(fileparts(fileparts(loggerPath))),'Data');end
+for start={root,pwd}
+ parent=start{1};
+ for k=1:4
+  roots{end+1}=fullfile(parent,'Data'); %#ok<AGROW>
+  next=fileparts(parent);if strcmp(next,parent)||isempty(next),break;end;parent=next;
+ end
+end
+roots=unique(roots,'stable');hits={};
+if isfile(fullfile(root,name)),hits{end+1}=fullfile(root,name);end
+for k=1:numel(roots)
+ if ~isfolder(roots{k}),continue;end
+ for sub={'Sim_data','Exp_data',''}
+  candidate=fullfile(roots{k},sub{1},name);
+  if isfile(candidate),hits{end+1}=candidate;end %#ok<AGROW>
+ end
+ % Also support nested Data layouts, still requiring the exact filename.
+ d=dir(fullfile(roots{k},'**',name));
+ for j=1:numel(d),if ~d(j).isdir,hits{end+1}=fullfile(d(j).folder,d(j).name);end;end %#ok<AGROW>
+end
+for k=1:numel(hits),[ok,at]=fileattrib(hits{k});if ok,hits{k}=at.Name;end;end
+if ispc,[~,ii]=unique(lower(string(hits)),'stable');hits=hits(ii);else,hits=unique(hits,'stable');end
+if numel(hits)==1,path=hits{1};return;end
+if numel(hits)>1,error('REV126:AmbiguousLog','%s exact-name log occurs in multiple locations. Pass the intended absolute path:\n%s',label,strjoin(hits,newline));end
+error('REV126:LogNotFound','%s log %s not found. Searched Data roots:\n%s\nPlace the exact log in Data/Sim_data or pass its absolute path.',label,name,strjoin(roots,newline));
+end
+
+
+function [r,a,e]=snapshot126(cr,cb,P,c)
+x=double(cr.x(:));assert(numel(x)==19);x(1:4)=x(1:4)/norm(x(1:4));x(14:16)=x(14:16)/norm(x(14:16));
+validateattributes(cb.paperHold.dt,{'numeric'},{'scalar','real','finite','positive'});raw=double(cb.nominalRaw(:));
+a=struct('y',[x;cb.paperThrust0;cb.paperRate0],'P',P,'H',cb.paperHold.dt,'tz',double(cb.input(4)), 'S',double(cb.paperControlScale(:)),'W',double(cb.paperObjectiveWeight(:)), 'wn',[cb.paperNominalNuRaw;raw(2:3)],'lo',double(cb.paperInputLower(:)),'hi',double(cb.paperInputUpper(:)), 'o',struct('bodyDeg',40,'cableDeg',60));
+r=struct();r.names=cellstr(string(cb.constraintNames(:)));r.A=double(cb.paperControlEffect);r.b=double(cb.nominalBarrierResiduals(:))-r.A*a.wn;r.stages=cb.paperAllStages(:);r.lower=[];
+for j=1:numel(r.names),v=double(r.stages{j}(:));r.lower=[r.lower;v(1:end-1)];v(end)=r.b(j);r.stages{j}=v;end
+assert(rel126(r.lower,cb.paperAllLowerStages)<1e-12,'REV126:LowerReplay');
+assert(all(isfinite([a.y;a.wn;a.lo;a.hi;a.S;a.W;r.A(:);r.b;r.lower]))&&all(a.lo<=a.hi)&&all(a.S>0)&&all(a.W>0));
+r0=anglefast119(a,zeros(3,1),c);ix=[find(strcmp(r.names,'BODY_TILT')),find(strcmp(r.names,'CABLE_TILT'))];assert(numel(ix)==2);
+e=max([rel126(r.A(ix,:),r0.A),rel126(r.b(ix),r0.b),rel126(r.stages{ix(1)}(1:end-1),r0.stages{1}(1:end-1)),rel126(r.stages{ix(2)}(1:end-1),r0.stages{2}(1:end-1))]);
+end
+
+function e=rel126(x,y),e=max([0;abs(x(:)-y(:))./(1+abs(y(:)))]);end
+
+function x=at126(a,k),if iscell(a),x=a{k};else,x=a(k);end,end
+
+function ok=initial126(r),i=find(ismember(r.names,{'BODY_TILT','CABLE_TILT'}));ok=numel(i)==2&&all(cellfun(@(v)all(v(1:end-1)>=0),r.stages(i)));end
+
+function sc=scale126(r,a),sc=max([abs(r.b),max(abs(r.A.*a.S.'),[],2),1e-12*ones(size(r.b))],[],2);end
+
+function ok=baseOK126(r,a,w),ok=numel(w)==3&&all(isfinite(w))&&all(w>=a.lo&w<=a.hi)&&all(r.b+r.A*w>=-1e-8*scale126(r,a))&&all(r.b+r.A*w>=-1e-7);end
+
+function o=empty126(),o=struct('w',nan(3,1),'ok',false,'nom',false,'status','UNSET','qpMs',0,'calls',0,'bounds',0,'pointCalls',0,'v',[NaN,NaN],'local',[]);end
+
+function o=legacy126(r,a)
+ [w,ok,ms,nom,~,d]=baseline126('solve',r,a);o=empty126();o.w=w;o.ok=ok;o.nom=nom;o.status=d.status;o.qpMs=ms;o.calls=d.iter;o.bounds=d.boundCalls;o.pointCalls=double(d.pointTried);o.v=[d.v(2),d.v(1)];o.local=d.local;
+ if ok&&any(r.b+r.A*w< -1e-7),o.ok=false;o.status='OUTER_RAW_RESIDUAL';end
+end
+
+function [ok,v]=point126(r,a,c,w)
+ [ok,v,sl]=pointnorm122(r,a,c,w);if ~ok,[ok,v]=pointsign123(r,a,c,w,v,sl);end
+end
+
+function o=accept126(o,r,a,w,v,status),o.w=w;o.ok=true;o.nom=lower119(r)&&all(w==a.wn);o.v=v;o.status=status;end
+
+function [m,flag]=margin126(r,a,opt)
+ % max min scaled row slack, independent of objective. Offline only.
+ if isempty(r.b),m=inf;flag=1;return;end
+ sc=scale126(r,a);A=(r.A.*a.S.')./sc;b=r.b./sc;
+ [z,~,flag]=linprog([0;0;0;-1],[-A,ones(size(b))],b,[],[],[a.lo./a.S;-inf],[a.hi./a.S;inf],opt);
+ m=NaN;if flag>0&&numel(z)==4,m=z(4);end
+end
+
+function v=dense126(a,c,w)
+ [~,X]=ode45(@(s,x)angular126(s,x,a,w),linspace(0,a.H,33),a.y,odeset('RelTol',1e-10,'AbsTol',1e-12));v=inf(1,7);
+ for i=1:size(X,1)
+  b=a;b.y=X(i,:).';b.y(1:4)=b.y(1:4)/norm(b.y(1:4));b.y(14:16)=b.y(14:16)/norm(b.y(14:16));r=anglefast119(b,w,c);
+  % r.stages ends are actual evaluation at w (not affine zero bias).
+  q=b.y(14:16);qd=cross(b.y(17:19),q);R=rot119(b.y(1:4));
+  tension=a.P.mL*(a.P.m*a.P.cableL*dot(qd,qd)-b.y(20)*dot(q,R(:,3)))/(a.P.m+a.P.mL);
+  v=min(v,[r.stages{1}(1),r.stages{2}(3),r.stages{1}(end),r.stages{2}(end),r.h(1),r.h(2),tension]);
+ end
+end
+
+function dx=angular126(~,x,a,w)
+ Q=x(1:4);om=x(5:7);q=x(14:16);ol=x(17:19);R=rot119(Q/norm(Q));f=x(20)*R(:,3);J=a.P.J;
+ dx=zeros(21,1);dx(1:4)=.5*[-dot(Q(2:4),om);Q(1)*om+cross(Q(2:4),om)];dx(5:7)=([w(2:3);a.tz]-cross(om,J.*om))./J;
+ dx(14:16)=cross(ol,q);dx(17:19)=-cross(q,f)/(a.P.m*a.P.cableL);dx(20:21)=[x(21);w(1)];
+ % Translation is dynamically decoupled from the angular subsystem; frozen
+ % coordinates unused by anglefast119. No claim of obstacle flow validation.
+end
+
+function p=stats126(x)
+ if isempty(x),p=[NaN,NaN,NaN,NaN,0,0];return;end;x=sort(x(:));i=1+.95*(numel(x)-1);p=[mean(x),median(x),x(floor(i))+(i-floor(i))*(x(ceil(i))-x(floor(i))),max(x),nnz(x>3),nnz(x>25)];
+end
+
+function t=tab126(x,n),if isempty(x),x=cell(0,numel(n));end;t=cell2table(x,'VariableNames',n);end
+
+
+function varargout=baseline126(action,varargin)
+% Sampled-data angle safety constraints (SIGNED_ONEPASS, guard=32).
+% Fixed candidate coefficients and input box radius; exact original non-angle rows.
+% No numerical prediction. Angle rows come from the generated evaluator. Simulation only.
+% Binary64 padding is not a directed-rounding proof; no recursive feasibility.
+switch char(action)
+ case 'solve'
+  r=varargin{1};a=varargin{2};c=cfg124();
+  persistent opt;if isempty(opt),opt=optimoptions('quadprog','Display','off','ConstraintTolerance',1e-10);end
+  [w,ok,qp,nom,res,d]=solveguard119(r,a,opt,c);
+  % Guard initial angle set separately; other lower rows keep legacy recovery semantics.
+  j=find(strcmp(r.names,'BODY_TILT'));k=find(strcmp(r.names,'CABLE_TILT'));
+  d.angleInitialOK=all([r.stages{j}(1:end-1);r.stages{k}(1:end-1)]>=0);
+  if ~d.angleInitialOK,ok=false;d.status='CERT_REJECT_ANGLE_INITIAL_SET';end
+  if ok
+   sc=max([abs(r.b),max(abs(r.A.*a.S.'),[],2),1e-12*ones(size(r.b))],[],2);
+   ok=all(isfinite(w))&&all(w>=a.lo&w<=a.hi)&&all(r.b+r.A*w>=-1e-8*sc)&&all(isfinite(d.v(1:2)))&&all(d.v(1:2)>=0);
+   if ~ok,d.status='CERT_REJECT_FINAL_CHECK';end
+  end
+  varargout={w,ok,qp,nom,res,d};
+ otherwise,error('CBF_REAL_ANGLE_SD:Action','Unknown action.');
+end
+end
+
+
+function q=lower119(r),q=all(r.lower>=-1e-10);end
+
+
+function R=rot119(Q)
+ a=Q(1);b=Q(2);c=Q(3);d=Q(4);R=[a*a+b*b-c*c-d*d,2*(b*c-a*d),2*(b*d+a*c);2*(b*c+a*d),a*a-b*b+c*c-d*d,2*(c*d-a*b);2*(b*d-a*c),2*(c*d+a*b),a*a-b*b-c*c+d*d];
+end
+
+
+function [w,ok,ms,nom,res,calls]=solve119(r,a,opt,useProj)
+ if nargin<4,useProj=false;end
+ tt=tic;calls=0;S=a.S;z0=a.wn./S;lo=a.lo./S;hi=a.hi./S;A=r.A.*S.';b=r.b;w=nan(3,1);ok=false;res=NaN;
+ sc=max([abs(b),max(abs(A),[],2),1e-12*ones(size(b))],[],2);A=A./sc;b=b./sc;zb=min(hi,max(lo,z0));nom=lower119(r)&&all(z0>=lo&z0<=hi)&&all(A*z0+b>=-1e-10);
+ if any(b+sum(max(A.*lo.',A.*hi.'),2)<-1e-10),ms=1000*toc(tt);return;end
+ if all(A*zb+b>=-1e-10),z=zb;flag=1;
+ else
+  flag=0;z=nan(3,1);
+  if useProj==2
+   [zp,ord]=project122(A,b,lo,hi,z0,a.W);if ord>0,z=zp;flag=1;end
+  elseif useProj
+   % Exact weighted projection on a single halfspace. If feasible for ALL
+   % rows and the box, this is also the full QP minimizer (real arithmetic).
+   G=A./a.W(:).';den=sum(A.*G,2);v=-(A*z0+b);ix=find(v>0&den>0);
+   if ~isempty(ix)
+    [~,i]=max(v(ix)./sqrt(den(ix)));j=ix(i);zp=z0+(v(j)/den(j))*G(j,:).';
+    if all(zp>=lo&zp<=hi)&&all(A*zp+b>=-1e-10),z=zp;flag=1;end
+   end
+  end
+  if flag==0,calls=1;[z,~,flag]=quadprog(diag(a.W),-a.W.*z0,-A,b,[],[],lo,hi,[],opt);end
+ end
+ if flag>0&&numel(z)==3&&all(isfinite(z)),z=min(hi,max(lo,z));res=min(A*z+b);ok=res>=-1e-8;if ok,w=S.*z;end,end
+ ms=1000*toc(tt);
+end
+
+
+function [w,ok,qp,nom,res,d]=solveguard119(r,a,opt,c)
+ d=struct('base',false,'status','BASE_ONLY','ms',0,'iter',0,'v',nan(1,6),'fastPoint',false,'pointTried',false,'boundCalls',0,'pointMin',nan(1,2),'baseProjectionOrder',0,'local',[],'intervalCalls',0,'signedPointUsed',false,'bodyTaylorBox',false,'cableUniformBox',false);
+ if c.guard==0,[w,ok,qp,nom,res]=solve119(r,a,opt);d.base=ok;return;end
+ tm=tic;qp=0;w=nan(3,1);ok=false;nom=false;res=NaN;
+ d.status='CERT_REJECT_BASE_ROWS';
+ sc=max([abs(r.b),max(abs(r.A.*a.S.'),[],2),1e-12*ones(size(r.b))],[],2);
+ d.base=all(r.b+sum(max(r.A.*a.lo.',r.A.*a.hi.'),2)>=-1e-10*sc);
+ if ~d.base,d.ms=1000*toc(tm);return;end
+ x=min(a.hi,max(a.lo,a.wn));protect=[true,true];if c.guard==14,protect(1)=false;end
+ % An optimizer of the *base* QP which also has a mathematical hold
+ % certificate is necessarily optimal for the more restricted problem.
+ xp=nan(3,1);ord=0;
+ if c.guard>=27
+  [zp,ord]=project122((r.A.*a.S.')./sc,r.b./sc,a.lo./a.S,a.hi./a.S,a.wn./a.S,a.W);
+  d.baseProjectionOrder=ord;
+  if ord>0
+   xp=min(a.hi,max(a.lo,a.S.*zp));
+   if all(r.b+r.A*xp>=-1e-10*sc)
+    d.pointTried=true;[yes,val,sl]=pointnorm122(r,a,c,xp);
+    if c.guard>=31 && ~yes
+     [yes,val,sl,d.signedPointUsed]=pointsign123(r,a,c,xp,val,sl);
+    end
+    d.pointMin=val;
+    if yes
+     w=xp;ok=true;nom=lower119(r)&&all(a.wn==w);res=min((r.b+r.A*w)./sc);
+     d.fastPoint=true;if all(w==x),d.status='CERT_NOMINAL';else,d.status='CERT_QP';end
+     d.v=[val(2),val(1),sl(2),sl(1),0,min(val)];d.ms=1000*toc(tm);return;
+    end
+   else,xp(:)=NaN;ord=0;end
+  end
+ end
+ % If the exact base candidate was already tested, the one-pass candidates
+ % intentionally omit the extra singleton interval proof. This changes the
+ % sufficient set; baseline 31 retains it to measure the loss/gain.
+ if all(r.b+r.A*x>=-1e-10*sc)&&~(c.guard>=32&&d.pointTried)
+  [rr,L,C,D,meta]=tight120(r,a,c,x,x,protect);d.boundCalls=d.boundCalls+1;d.intervalCalls=d.intervalCalls+meta(1);
+  [yes,val,sl]=verify120(r,rr,x,L,C,D,protect,a.H);
+  if yes
+   w=x;ok=true;nom=lower119(r)&&all(a.wn==x);res=min((r.b+r.A*w)./sc);d.status='CERT_NOMINAL';d.v=[val(2),val(1),sl(2),sl(1),0,min(val(protect))];d.ms=1000*toc(tm);return;
+  end
+ end
+ if c.guard==11,lo=a.lo;hi=a.hi;else
+  % Fixed, inexpensive row projections to choose exploration centre, NOT QP.
+  % They only select a local box; they do not assert feasibility.
+  if c.guard==30&&ord>0&&all(isfinite(xp))
+   x=xp; % exact base optimizer anchor; omit all three heuristic sweeps
+  else
+   xx=x./a.S;lb=a.lo./a.S;ub=a.hi./a.S;A=r.A.*a.S.';W=a.W(:);
+   for k=1:3
+    for j=1:numel(r.b)
+     v=r.b(j)+A(j,:)*xx;g=A(j,:).'./W;den=A(j,:)*g;
+     if v<0&&den>0,xx=min(ub,max(lb,xx-v*g/den));end
+    end
+   end
+   x=xx.*a.S;
+  end
+  rad=[25;.15;.15];if c.guard==13||c.guard==14,rad=[100;.4;.4];end
+  lo=max(a.lo,x-rad);hi=min(a.hi,x+rad);
+ end
+ [rr,L,C,D,meta]=tight120(r,a,c,lo,hi,protect);d.boundCalls=d.boundCalls+1;
+ d.intervalCalls=d.intervalCalls+meta(1);d.bodyTaylorBox=logical(meta(2));d.cableUniformBox=logical(meta(3));aa=a;aa.lo=lo;aa.hi=hi;
+ d.local=struct('A',rr.A,'b',rr.b,'lo',lo,'hi',hi);
+ proj=double(c.guard==25||c.guard==26);if c.guard>=27,proj=2;end
+ [w,ok,qp,nom,res,ncalls]=solve119(rr,aa,opt,proj);d.iter=ncalls;
+ d.status='CERT_REJECT_TIGHTENED_ROWS';d.v(5)=hi(1)-lo(1);
+ if ok
+  [ok,val,sl]=verify120(r,rr,w,L,C,D,protect,a.H);
+  d.v=[val(2),val(1),sl(2),sl(1),hi(1)-lo(1),min(val(protect))];
+  if ok,d.status='CERT_QP';else,d.status='CERT_REJECT_POSTCHECK';end
+ end
+ if ~ok,w=nan(3,1);nom=false;res=NaN;end
+ d.ms=max(0,1000*toc(tm)-qp);
+end
+
+
+function [rr,L,C,D,meta]=tight120(r,a,c,lo,hi,protect)
+ % L is a hold-chord slope lower row (legacy: pointwise Fdot bound; signed method: may use signed Taylor chord).
+ C=lo+(hi-lo)/2;D=max(C-lo,hi-C);
+ meta=[1,0,0];
+ if c.guard<21,L=slopelower120(a,c,C,D);
+ elseif c.guard>=33,[L,meta]=hybridbox123(r,a,c,C,D);
+ else,cc=c;if c.guard>=31,cc.guard=27;end;L=slopelower121(a,cc,C,D);end
+ rr=r;
+ names={'BODY_TILT','CABLE_TILT'};
+ for i=1:2
+  if ~protect(i),continue;end
+  j=find(strcmp(r.names,names{i}));ix=D>0;
+  sr=max([abs(r.b(j)),abs(r.A(j,:).*a.S.'),1e-12]);rr.b(j)=rr.b(j)-5e-8*sr;
+  for m=1:size(L,3)
+   slope=zeros(1,3);slope(ix)=L(i,find(ix)+1,m)./D(ix).';
+   ar=r.A(j,:)+a.H*slope;br=r.b(j)+a.H*(L(i,1,m)-slope*C);
+   se=max([abs(br),abs(ar.*a.S.'),1e-12]);
+   rr.A(end+1,:)=ar;rr.b(end+1,1)=br-5e-8*se;
+  end
+ end
+end
+
+
+function [ok,val,sl]=verify120(r,rr,w,L,C,D,protect,H)
+ val=nan(1,2);sl=nan(1,2);z=zeros(3,1);ix=D>0;z(ix)=(w(ix)-C(ix))./D(ix);
+ ok=all(abs(z)<=1)&&all(w(~ix)==C(~ix));names={'BODY_TILT','CABLE_TILT'};
+ for i=1:2
+  if ~protect(i),continue;end
+  j=find(strcmp(r.names,names{i}));f=r.b(j)+r.A(j,:)*w;sl(i)=min(reshape(L(i,1,:),[],1)+reshape(L(i,2:4,:),3,[]).'*z);val(i)=min(f,f+H*sl(i));ok=ok&&isfinite(val(i))&&val(i)>=0;
+ end
+ % All original non-angle rows still enforced with original QP tolerance.
+ ok=ok&&all(isfinite(rr.A*w+rr.b));
+end
+
+
+function [z,ord]=project122(A,b,lo,hi,z0,W)
+% Exact real-arithmetic KKT candidate for weighted Euclidean projection.
+% Box faces included as halfspaces. A,b already row-scaled. No optimizer
+% call. At most four two-row candidates; return failure for normal QP.
+z=nan(3,1);ord=0;W=W(:);sw=sqrt(W);zb=min(hi,max(lo,z0));
+if all(A*zb+b>=-1e-10),z=zb;ord=1;return;end
+G=[A;eye(3);-eye(3)];d=[b;-lo;hi];
+G=G./sw.';d=d+[A;eye(3);-eye(3)]*z0;
+n=sqrt(sum(G.^2,2));valid=n>0;
+if any(~valid&d< -1e-10),return;end
+G=G(valid,:)./n(valid);d=d(valid)./n(valid);
+[v,j]=max(-d);if isempty(v)||v<=0,return;end
+p=v*G(j,:).';[yes,zz]=projectcheck122(p,z0,sw,A,b,lo,hi);
+if yes,z=zz;ord=2;return;end
+% Any pair with positive multipliers and feasible full solution satisfies KKT.
+viol=-(G*p+d);viol(j)=-inf;[~,ix]=sort(viol,'descend');
+for k=1:min(4,numel(ix))
+ i=ix(k);if viol(i)<=0,break;end
+ B=G([j,i],:);Gram=B*B.';if rcond(Gram)<1e-12,continue;end
+ lam=Gram\(-d([j,i]));if any(lam<0),continue;end
+ p=B.'*lam;[yes,zz]=projectcheck122(p,z0,sw,A,b,lo,hi);
+ if yes,z=zz;ord=3;return;end
+end
+end
+
+
+function [yes,z]=projectcheck122(p,z0,sw,A,b,lo,hi)
+z=z0+p./sw;tol=32*eps(max(1,max(abs([lo;hi;z]))));
+yes=all(isfinite(z))&&all(z>=lo-tol&z<=hi+tol);
+if yes,z=min(hi,max(lo,z));yes=all(A*z+b>=-1e-10);end
+end
+
+
+function [ok,val,sl]=pointnorm122(r,a,c,w)
+% Fast sufficient test for a single held input. All quantities below are
+% analytic norm bounds on [0,H], not a predicted state. Exact model/unit
+% rotation and cable assumed; conservative binary64 padding, not formal IA.
+y=a.y;P=a.P;H=a.H;J=P.J;ml=P.m*P.cableL;Tr=ml/(2*c.cL);
+om0=y(5:7);tau=[w(2:3);a.tz];R=rot119(y(1:4));b0=R(:,3);q0=y(14:16);ol0=y(17:19);
+[tl,th,dl,dh]=thrusttube122(y(20),y(21),H,w(1),w(1));
+Tm=min(20,max(abs([tl,th])));Td=max(abs([dl,dh]));
+% ||omega|| bound from Euler kinetic energy. Component gyro products
+% satisfy |omega_i*omega_j|<=O^2/2; derivative product bound <=2 O Od.
+O=(sqrt(sum(J.*om0.^2))+H*sqrt(sum(tau.^2./J)))/sqrt(min(J));
+O=O+128*eps(max(1,O));g=([J(2)-J(3);J(3)-J(1);J(1)-J(2)])./J;
+Od=norm(tau./J)+norm(g)*O^2/2;Od=Od+128*eps(max(1,Od));
+Odd=2*norm(g)*O*Od;Ot=min(O,norm(om0(1:2))+H*Od);
+B1=Ot;B2=O*Ot+Od;B3=O*B2+2*Od*Ot+O*Od+Odd;
+F1=Td+Tm*B1;F2=abs(w(1))+2*Td*B1+Tm*B2;
+F3=3*abs(w(1))*B1+3*Td*B2+Tm*B3;
+% ||qdot|| <= ||omega_L||. Tighten with initial force/cable angle.
+f0=y(20)*b0;olD=Tm/ml;OL=norm(ol0)+H*olD;
+olD=min(olD,(norm(cross(q0,f0))+H*(OL*Tm+F1))/ml);OL=min(OL,norm(ol0)+H*olD);
+V=OL;Ac=olD+OL*V;olDD=(V*Tm+F1)/ml;
+Je=olDD+2*olD*V+OL*Ac;olDDD=(Ac*Tm+2*V*F1+F2)/ml;
+Sn=olDDD+3*olDD*V+3*olD*Ac+OL*Je;
+% Initial values for tighter norm bounds, using original angular equations.
+v0=cross(ol0,q0);old0=-cross(q0,f0)/ml;ac0=cross(old0,q0)+cross(ol0,v0);
+od0=(tau-cross(om0,J.*om0))./J;bd0=R*cross(om0,[0;0;1]);
+bdd0=R*(cross(om0,cross(om0,[0;0;1]))+cross(od0,[0;0;1]));
+fd0=y(21)*b0+y(20)*bd0;fdd0=w(1)*b0+2*y(21)*bd0+y(20)*bdd0;
+oldd0=-(cross(v0,f0)+cross(q0,fd0))/ml;je0=cross(oldd0,q0)+2*cross(old0,v0)+cross(ol0,ac0);
+z0=f0/Tr-[0;0;1]-c.kap*v0;zd0=fd0/Tr-c.kap*ac0;zdd0=fdd0/Tr-c.kap*je0;
+e0=zd0-v0/c.mu+c.kb*z0;ed0=zdd0-ac0/c.mu+c.kb*zd0;
+Zdd=F2/Tr+c.kap*Je;Zddd=F3/Tr+c.kap*Sn;
+Zd=min(F1/Tr+c.kap*Ac,norm(zd0)+H*Zdd);
+Z=min(Tm/Tr+1+c.kap*V,norm(z0)+H*Zd);
+Edd=Zddd+Je/c.mu+c.kb*Zdd;
+Ed=min(Zdd+Ac/c.mu+c.kb*Zd,norm(ed0)+H*Edd);
+Ee=min(Zd+V/c.mu+c.kb*Z,norm(e0)+H*Ed);
+% -Fdot <= M follows termwise from Cauchy-Schwarz; positive g terms
+% are discarded only in the lower bound, not from the barrier or dynamics.
+MQ=B2+2*c.cQ*(Od^2+Ot*Odd)+c.kQ*(B1+2*c.cQ*Ot*Od);
+ML=2*c.kap*V*Ac+2*c.mu*c.kb*Z*Zd+c.mu*(Zd*Ee+Z*Ed)+c.kb*c.mu*Z*Ee+c.nuB*(Ed^2+Ee*(Edd+c.kb*Ed));
+M=[MQ,ML];M=M+256*eps(max(1,M));
+% Exact invariant pure-yaw case: transverse angular rate and torque zero
+% imply b3 constant and BQ constant; no artificial negative slope needed.
+if all(om0(1:2)==0)&&all(w(2:3)==0),M(1)=0;end
+j=[find(strcmp(r.names,'BODY_TILT'),1),find(strcmp(r.names,'CABLE_TILT'),1)];
+f=(r.b(j)+r.A(j,:)*w).';sl=-M;val=min(f,f+H*sl);
+sc=max([abs(r.b(j)),max(abs(r.A(j,:).*a.S.'),[],2),1e-12*ones(2,1)],[],2).';
+margin=5e-8*sc;if M(1)==0,margin(1)=0;end
+ok=all(isfinite(val))&&all(val>=margin)&&all(w>=a.lo&w<=a.hi);
+end
+
+
+function [yes,val,sl,used]=pointsign123(r,a,c,w,val,sl)
+% Existing point norm certificate remains valid. Only spend extra work if
+% the cable has already passed and the body is the blocker. Same held input.
+j=[find(strcmp(r.names,'BODY_TILT'),1),find(strcmp(r.names,'CABLE_TILT'),1)];
+f=(r.b(j)+r.A(j,:)*w).';sc=max([abs(r.b(j)),max(abs(r.A(j,:).*a.S.'),[],2),1e-12*ones(2,1)],[],2).';
+margin=5e-8*sc;if sl(1)==0,margin(1)=0;end
+used=false;
+if val(2)>=margin(2)&&val(1)<margin(1)
+ L=bodytaylor123(a,c,w,zeros(3,1));st=min(reshape(L(1,1,:),[],1));
+ v=min(f(1),f(1)+a.H*st);
+ if v>val(1),val(1)=v;sl(1)=st;used=true;end
+end
+yes=all(isfinite(val))&&all(val>=margin)&&all(w>=a.lo&w<=a.hi);
+end
+
+
+function L=bodytaylor123(a,c,C,D)
+% For ALL held inputs w=C+D.*xi, |xi|<=1, construct an affine-envelope
+% lower bound on Fdot(0) - H*M2/2, M2>=sup |Fddot| on the entire hold.
+% F(s)>=F(0)+s*(Fdot(0)-H*M2/2) by the Taylor integral remainder.
+% NOT a pointwise bound on Fdot(s). No state integration.
+y=a.y;J=a.P.J;H=a.H;o=y(5:7);R=rot119(y(1:4));ez=[0;0;1];
+t=[C(2:3);a.tz];tm=abs(t)+[D(2:3);0];
+g=(J([2 3 1])-J([3 1 2]))./J;
+if all(o(1:2)==0)&&all(tm(1:2)==0),L=zeros(1,4,8);return;end
+O=(sqrt(sum(J.*o.^2))+H*sqrt(sum(tm.^2./J)))/sqrt(min(J));O=O+128*eps(max(1,O));
+Od=norm(tm./J)+norm(g)*O^2/2;Od=Od+128*eps(max(1,Od));
+Odd=2*norm(g)*O*Od;Ot=min(O,norm(o(1:2))+H*Od);Ot=Ot+128*eps(max(1,Ot));
+Oddd=2*norm(g)*(O*Odd+Od^2);
+B1=Ot;B2=O*Ot+Od;B3=O*B2+2*Od*Ot+O*Od+Odd;
+M2=B3+2*c.cQ*(3*Od*Odd+Ot*Oddd)+c.kQ*(B2+2*c.cQ*(Od^2+Ot*Odd));
+M2=M2+512*eps(max(1,M2));
+% Initial angular acceleration affine in xi. Initial angular jerk also
+% affine, because omega is fixed and torque held. Only square term is odxy.
+od=t./J+g.*o([2 3 1]).*o([3 1 2]);K=zeros(3,3);K(1,2)=D(2)/J(1);K(2,3)=D(3)/J(2);
+odd=g.*(od([2 3 1]).*o([3 1 2])+o([2 3 1]).*od([3 1 2]));
+Kodd=g.*(K([2 3 1],:).*o([3 1 2])+o([2 3 1]).*K([3 1 2],:));
+bd=R*cross(o,ez);bdd=R*(cross(o,cross(o,ez))+cross(od,ez));
+Kb=R*[K(2,:);-K(1,:);zeros(1,3)];
+cq2=2*c.cQ;
+f0=bdd(3)-cq2*(dot(od(1:2),od(1:2))+dot(o(1:2),odd(1:2)))+c.kQ*(bd(3)-cq2*dot(o(1:2),od(1:2)));
+lin=Kb(3,:)-cq2*(2*od(1:2).'*K(1:2,:)+o(1:2).'*Kodd(1:2,:)+c.kQ*o(1:2).'*K(1:2,:));
+% K has orthogonal columns: negative squares bounded by -q_j*abs(xi_j).
+pen=cq2*sum(K(1:2,:).^2,1);b=f0-H*M2/2;
+% Padding for practical floating evaluation; not formal directed rounding.
+pad=512*eps(max([1,abs(b),abs(f0),sum(abs(lin)),sum(pen),M2]));b=b-pad;
+persistent signs;if isempty(signs),signs=2*(dec2bin(0:7,3)-'0')-1;end
+L=zeros(1,4,8);for k=1:8,L(1,:,k)=[b,lin+signs(k,:).*pen];end
+end
+
+
+function [l,h,dl,dh]=thrusttube122(T,Td,H,ul,uh)
+% For s>=0, T(s,u) monotonically increases with u. Exact real-arithmetic
+% extrema of two endpoint quadratics, including the stationary time.
+vl=[T,T+H*Td+.5*H^2*ul];vh=[T,T+H*Td+.5*H^2*uh];
+if ul~=0,s=-Td/ul;if s>0&&s<H,vl(end+1)=T+s*Td+.5*s^2*ul;end,end
+if uh~=0,s=-Td/uh;if s>0&&s<H,vh(end+1)=T+s*Td+.5*s^2*uh;end,end
+p=64*eps(max([1,abs(T),abs(H*Td),abs(H^2*ul),abs(H^2*uh)]));
+l=min(vl)-p;h=max(vh)+p;pd=64*eps(max([1,abs(Td),abs(H*ul),abs(H*uh)]));
+dl=min(Td,Td+H*ul)-pd;dh=max(Td,Td+H*uh)+pd;
+end
+
+
+function L=slopelower121(a,c,C,D)
+ % Exact real-arithmetic interval enclosure of Fdot for both angles.
+ % Each array is n x (1 or 4) x 2: constant/affine coefficients, lower/upper.
+ % Affine independent variables z in [-1,1]^3; multiply only by state-only terms.
+ P=a.P;H=a.H;y=a.y;J=iv121(P.J);ji=recip121(J);gyro=mul121(ji,sub121(J([2 3 1],:,:),J([3 1 2],:,:)));mi=recip121(mul121(iv121(P.m),iv121(P.cableL)));
+ % Tref as defined in REV119 backrow, fixed for this hold.
+ Tref=P.m*P.cableL/(2*c.cL);fi=recip121(iv121(Tref));
+ % Physical tube: energy bound for angular speed, unit q/R, thrust in [0,20].
+ ta=[abs(C(2:3))+D(2:3);abs(a.tz)];
+ O=(sqrt(sum(P.J.*y(5:7).^2))+H*sqrt(sum(ta.^2./P.J)))/sqrt(min(P.J));
+ O=O+64*eps(max(1,O));
+ R0=rot119(y(1:4));om0=y(5:7);q0=y(14:16);ol0=y(17:19);
+ si=range121(0,H);s2=mul121(iv121(.5),mul121(si,si));
+ U=aff121(C,D);nu=U(1,:,:);tau=cat(1,U(2:3,:,:),affconst121(iv121(a.tz)));
+ ur=rangeaff121(U);T=add121(iv121(y(20)),add121(mul121(si,iv121(y(21))),mul121(s2,ur(1,:,:))));T=inter121(T,range121(0,20));
+ Td=add121(iv121(y(21)),mul121(si,ur(1,:,:)));
+ if c.guard>=28
+  [tl,th,dl,dh]=thrusttube122(y(20),y(21),H,ur(1,1,1),ur(1,1,2));
+  T=inter121(T,range121(max(0,tl),min(20,th)));Td=inter121(Td,range121(dl,dh));
+ end
+ Tm=max(abs(T(:)));ml=P.m*P.cableL;oldMax=Tm/ml;OL=norm(ol0)+H*oldMax;OL=OL+64*eps(max(1,OL));
+ if c.guard>=28
+  F1=max(abs(Td(:)))+Tm*O;
+  % Both bounds hold on the same full interval; no numerical prediction.
+  crossBound=(norm(cross(q0,y(20)*R0(:,3)))+H*(OL*Tm+F1))/ml;
+  crossBound=crossBound+128*eps(max(1,crossBound));oldMax=min(oldMax,crossBound);
+  OL=min(OL,norm(ol0)+H*oldMax+128*eps(max(1,OL)));
+ end
+ odmax=ta./P.J+abs([P.J(3)-P.J(2);P.J(1)-P.J(3);P.J(2)-P.J(1)])./P.J*O^2/2;odmax=odmax+64*eps(max(1,odmax));
+ om=inter121(add121(iv121(om0),mul121(si,range121(-odmax,odmax))),range121(-O*ones(3,1),O*ones(3,1)));
+ % Enclose initial floating point rotation (mathematical exact unit state assumed).
+ R0i=range121(R0(:)-16*eps,R0(:)+16*eps);Rspan=H*O*ones(9,1);
+ if c.guard>=28
+  omm=max(abs(om(:,:,1)),abs(om(:,:,2)));rs=H*min(O,sqrt(omm([2 3 1]).^2+omm([3 1 2]).^2));rs=rs+128*eps(max(1,rs));Rspan=repelem(rs,3);
+ end
+ R=inter121(add121(R0i,range121(-Rspan,Rspan)),range121(-ones(9,1),ones(9,1)));
+ q=inter121(add121(iv121(q0),range121(-H*OL*ones(3,1),H*OL*ones(3,1))),range121(-ones(3,1),ones(3,1)));
+ if c.guard>=28,olspan=H*oldMax;else,olspan=H*Tm/(P.m*P.cableL);end
+ ol=add121(iv121(ol0),range121(-olspan*ones(3,1),olspan*ones(3,1)));
+ % Two fixed enclosure contractions (not numerical time steps). If X is a
+ % valid tube then x0+[0,H]*f(X,U) is also one. Intersect valid tubes.
+ nContract=2;if c.guard==24||c.guard>=26,nContract=1;end
+ for it=1:nContract
+  od=gyro121(om,urTau121(ur,a.tz),ji,gyro);
+  rd=cat(1,mat121(R,cross121(om,iv121([1;0;0]))),mat121(R,cross121(om,iv121([0;1;0]))),mat121(R,cross121(om,iv121([0;0;1]))));
+  qd=cross121(ol,q);old=neg121(mul121(mi,cross121(q,mul121(T,R(7:9,:,:)))));
+  om=inter121(om,add121(iv121(om0),mul121(si,od)));R=inter121(R,add121(R0i,mul121(si,rd)));
+  q=inter121(q,add121(iv121(q0),mul121(si,qd)));ol=inter121(ol,add121(iv121(ol0),mul121(si,old)));
+ end
+ % Derivatives of body axis and cable, with constant held torque and ddT.
+ e3=iv121([0;0;1]);od=gyro121(om,tau,ji,gyro);
+ odd=mul121(gyro,add121(mul121(od([2 3 1],:,:),om([3 1 2],:,:)),mul121(om([2 3 1],:,:),od([3 1 2],:,:))));
+ t1=cross121(om,e3);t2=add121(cross121(om,t1),cross121(od,e3));
+ t3=add121(cross121(om,t2),add121(cross121(od,t1),add121(cross121(om,cross121(od,e3)),cross121(odd,e3))));
+ b=R(7:9,:,:);bd=mat121(R,t1);bdd=mat121(R,t2);bddd=mat121(R,t3);
+ f=mul121(T,b);fd=add121(mul121(Td,b),mul121(T,bd));
+ fdd=add121(mul121(nu,b),add121(mul121(iv121(2),mul121(Td,bd)),mul121(T,bdd)));
+ fddd=add121(mul121(iv121(3),add121(mul121(nu,bd),mul121(Td,bdd))),mul121(T,bddd));
+ v=cross121(ol,q);old=neg121(mul121(mi,cross121(q,f)));
+ ac=add121(cross121(old,q),cross121(ol,v));oldd=neg121(mul121(mi,add121(cross121(v,f),cross121(q,fd))));
+ jerk=add121(cross121(oldd,q),add121(mul121(iv121(2),cross121(old,v)),cross121(ol,ac)));
+ olddd=neg121(mul121(mi,add121(cross121(ac,f),add121(mul121(iv121(2),cross121(v,fd)),cross121(q,fdd)))));
+ snap=add121(cross121(olddd,q),add121(mul121(iv121(3),add121(cross121(oldd,v),cross121(old,ac))),cross121(ol,jerk)));
+ % FQdot = BQddot + kQ*BQdot. Negative squares bounded by secant.
+ cq2=iv121(2*c.cQ);omxy=om(1:2,:,:);odxy=od(1:2,:,:);
+ BQd=sub121(bd(3,:,:),mul121(cq2,dot121(omxy,odxy)));
+ if c.guard==29,nq=negsqcenter122(odxy);else,nq=negsq121(odxy);end
+ BQdd=add121(sub121(bdd(3,:,:),mul121(cq2,dot121(omxy,odd(1:2,:,:)))),mul121(cq2,nq));
+ FQd=add121(BQdd,mul121(iv121(c.kQ),BQd));
+ % Backstep E, z, e. These formulas are the exact derivatives of REV119.
+ z=sub121(sub121(mul121(fi,f),e3),mul121(iv121(c.kap),v));
+ zd=sub121(mul121(fi,fd),mul121(iv121(c.kap),ac));
+ zdd=sub121(mul121(fi,fdd),mul121(iv121(c.kap),jerk));
+ zddd=sub121(mul121(fi,fddd),mul121(iv121(c.kap),snap));
+ mui=recip121(iv121(c.mu));kb=iv121(c.kb);mu=iv121(c.mu);nb=iv121(c.nuB);
+ ee=add121(sub121(zd,mul121(mui,v)),mul121(kb,z));
+ ed=add121(sub121(zdd,mul121(mui,ac)),mul121(kb,zd));
+ edd=add121(sub121(zddd,mul121(mui,jerk)),mul121(kb,zdd));
+ % Exact cancellation on |q|=1, q dot v=0: Ed = v dot (f/Tref-e3).
+ if c.guard==21
+  fn=sub121(mul121(fi,f),e3);
+  Ed=dot121(v,fn);Edd=add121(dot121(ac,fn),dot121(v,mul121(fi,fd)));
+  Bd=sub121(sub121(Ed,mul121(mu,dot121(z,zd))),mul121(nb,dot121(ee,ed)));
+  Bdd=add121(sub121(Edd,mul121(mu,add121(dot121(zd,zd),dot121(z,zdd)))),mul121(nb,sub121(negsq121(ed),dot121(ee,edd))));
+  FLd=add121(Bdd,mul121(kb,Bd));
+ else
+  % Bdot = g - nuB * e dot ed, with g=kap*v^2+mu*kb*z^2-mu*z dot e.
+  % Fdot = gdot+kb*g -nuB*(ed^2+e dot (edd+kb*ed)).
+  g=sub121(add121(mul121(iv121(c.kap),dot121(v,v)),mul121(mul121(mu,kb),dot121(z,z))),mul121(mu,dot121(z,ee)));
+  gd=sub121(add121(mul121(iv121(2*c.kap),dot121(v,ac)),mul121(iv121(2*c.mu*c.kb),dot121(z,zd))),mul121(mu,add121(dot121(zd,ee),dot121(z,ed))));
+  if c.guard==29,nl=negsqcenter122(ed);else,nl=negsq121(ed);end
+  FLd=add121(add121(gd,mul121(kb,g)),mul121(nb,sub121(nl,dot121(ee,add121(edd,mul121(kb,ed))))));
+ end
+ if c.guard>=23&&any(D>0),L=cat(1,signrows121(FQd),signrows121(FLd));else,L=[robust121(FQd);robust121(FLd)];end
+ assert(all(isfinite(L(:))),'CBF_REAL_ANGLE_SD:BoundNonfinite');
+end
+
+
+function b=negsqcenter122(a)
+% a = a0 + sum aj*zj, |zj|<=1. For fixed actual coefficients,
+% (sum aj*zj)^2 <= (sum Mj)*sum Mj*|zj|, Mj>=|aj|.
+% Use lower constant -max(a0^2); retain affine cross term and absorb the
+% |zj| penalty by widening each interval coefficient symmetrically.
+a=affconstif121(a);ac=a(:,1,:);aj=a(:,2:4,:);
+M=max(abs(aj(:,:,1)),abs(aj(:,:,2)));S=sum(M,2);S=S+8*eps(max(1,S));
+pen=S.*M;pen=pen+8*eps(max(abs(pen),realmin));
+cc=mul121(iv121(-2),mul121(ac,aj));
+cc=out121(cc(:,:,1)-pen,cc(:,:,2)+pen);
+v=max(abs(ac(:,:,1)),abs(ac(:,:,2)));v=v.^2;cv=out121(-v,-v);
+b=sum121(cat(2,cv,cc));
+end
+
+
+function [L,meta]=hybridbox123(r,a,c,C,D)
+% All certificates valid on SAME box; no reuse of fixed-input proof when
+% optimizing a different input. Selection uses center only for performance;
+% it never asserts one envelope dominates the other everywhere.
+B=bodytaylor123(a,c,C,D);meta=[1,0,0];
+if c.guard==34
+ ml=cableuniform123(a,c,C,D);
+ j=find(strcmp(r.names,'CABLE_TILT'),1);fmin=r.b(j)+r.A(j,:)*C-sum(abs(r.A(j,:).*D.'));
+ scale=max([abs(r.b(j)),abs(r.A(j,:).*a.S.'),1e-12]);
+ % Uniform certificate for every candidate in the local box. Then the
+ % full interval routine is unnecessary; still enforce body Taylor rows.
+ if min(fmin,fmin-a.H*ml)>=5e-8*scale
+  L=cat(1,B,repmat(reshape([-ml,0,0,0],1,4,1),1,1,8));meta=[0,1,1];return;
+ end
+end
+cc=c;cc.guard=27;L=slopelower121(a,cc,C,D);
+if size(L,3)==1,L=repmat(L,1,1,8);end
+if min(B(1,1,:))>min(L(1,1,:)),L(1,:,:)=B;meta(2)=1;end
+end
+
+
+function ML=cableuniform123(a,c,C,D)
+% Uniform extension of the existing fixed-input norm certificate. Initial
+% ed uncertainty is bounded analytically by ||delta fdd||/Tref. Everything
+% else uses bounds valid on the complete input box. No numerical prediction.
+y=a.y;P=a.P;H=a.H;J=P.J;ml=P.m*P.cableL;Tr=ml/(2*c.cL);
+om0=y(5:7);tau=[C(2:3);a.tz];tm=abs(tau)+[D(2:3);0];R=rot119(y(1:4));b0=R(:,3);q0=y(14:16);ol0=y(17:19);
+[tl,th,dl,dh]=thrusttube122(y(20),y(21),H,C(1)-D(1),C(1)+D(1));
+Tm=min(20,max(abs([tl,th])));Td=max(abs([dl,dh]));numax=abs(C(1))+D(1);
+O=(sqrt(sum(J.*om0.^2))+H*sqrt(sum(tm.^2./J)))/sqrt(min(J));O=O+128*eps(max(1,O));
+g=(J([2 3 1])-J([3 1 2]))./J;Od=norm(tm./J)+norm(g)*O^2/2;Od=Od+128*eps(max(1,Od));
+Odd=2*norm(g)*O*Od;Ot=min(O,norm(om0(1:2))+H*Od);
+B1=Ot;B2=O*Ot+Od;B3=O*B2+2*Od*Ot+O*Od+Odd;
+F1=Td+Tm*B1;F2=numax+2*Td*B1+Tm*B2;F3=3*numax*B1+3*Td*B2+Tm*B3;
+f0=y(20)*b0;olD=Tm/ml;OL=norm(ol0)+H*olD;
+olD=min(olD,(norm(cross(q0,f0))+H*(OL*Tm+F1))/ml);OL=min(OL,norm(ol0)+H*olD);
+V=OL;Ac=olD+OL*V;olDD=(V*Tm+F1)/ml;Je=olDD+2*olD*V+OL*Ac;olDDD=(Ac*Tm+2*V*F1+F2)/ml;Sn=olDDD+3*olDD*V+3*olD*Ac+OL*Je;
+v0=cross(ol0,q0);old0=-cross(q0,f0)/ml;ac0=cross(old0,q0)+cross(ol0,v0);
+od0=(tau-cross(om0,J.*om0))./J;bd0=R*cross(om0,[0;0;1]);bdd0=R*(cross(om0,cross(om0,[0;0;1]))+cross(od0,[0;0;1]));
+fd0=y(21)*b0+y(20)*bd0;fdd0=C(1)*b0+2*y(21)*bd0+y(20)*bdd0;
+oldd0=-(cross(v0,f0)+cross(q0,fd0))/ml;je0=cross(oldd0,q0)+2*cross(old0,v0)+cross(ol0,ac0);
+z0=f0/Tr-[0;0;1]-c.kap*v0;zd0=fd0/Tr-c.kap*ac0;zdd0=fdd0/Tr-c.kap*je0;
+e0=zd0-v0/c.mu+c.kb*z0;ed0=zdd0-ac0/c.mu+c.kb*zd0;
+% Only fdd0 depends on w in ed0, and initial jerk is independent of w.
+er=(D(1)+abs(y(20))*norm(D(2:3)./J(1:2)))/Tr;
+Zdd=F2/Tr+c.kap*Je;Zddd=F3/Tr+c.kap*Sn;
+Zd=min(F1/Tr+c.kap*Ac,norm(zd0)+H*Zdd);Z=min(Tm/Tr+1+c.kap*V,norm(z0)+H*Zd);
+Edd=Zddd+Je/c.mu+c.kb*Zdd;Ed=min(Zdd+Ac/c.mu+c.kb*Zd,norm(ed0)+er+H*Edd);Ee=min(Zd+V/c.mu+c.kb*Z,norm(e0)+H*Ed);
+ML=2*c.kap*V*Ac+2*c.mu*c.kb*Z*Zd+c.mu*(Zd*Ee+Z*Ed)+c.kb*c.mu*Z*Ee+c.nuB*(Ed^2+Ee*(Edd+c.kb*Ed));
+ML=ML+512*eps(max(1,ML));
+end
+
+
+function L=slopelower120(a,c,C,D)
+ % Exact real-arithmetic interval enclosure of Fdot for both angles.
+ % Each array is n x (1 or 4) x 2: constant/affine coefficients, lower/upper.
+ % Affine independent variables z in [-1,1]^3; multiply only by state-only terms.
+ P=a.P;H=a.H;y=a.y;J=iv120(P.J);ji=recip120(J);mi=recip120(mul120(iv120(P.m),iv120(P.cableL)));
+ % Tref as defined in REV119 backrow, fixed for this hold.
+ Tref=P.m*P.cableL/(2*c.cL);fi=recip120(iv120(Tref));
+ % Physical tube: energy bound for angular speed, unit q/R, thrust in [0,20].
+ ta=[abs(C(2:3))+D(2:3);abs(a.tz)];
+ O=(sqrt(sum(P.J.*y(5:7).^2))+H*sqrt(sum(ta.^2./P.J)))/sqrt(min(P.J));
+ O=O+64*eps(max(1,O));
+ R0=rot119(y(1:4));om0=y(5:7);q0=y(14:16);ol0=y(17:19);
+ si=range120(0,H);s2=mul120(iv120(.5),mul120(si,si));
+ U=aff120(C,D);nu=U(1,:,:);tau=cat(1,U(2:3,:,:),affconst120(iv120(a.tz)));
+ ur=rangeaff120(U);T=add120(iv120(y(20)),add120(mul120(si,iv120(y(21))),mul120(s2,ur(1,:,:))));T=inter120(T,range120(0,20));
+ Td=add120(iv120(y(21)),mul120(si,ur(1,:,:)));
+ Tm=max(abs(T(:)));OL=norm(ol0)+H*Tm/(P.m*P.cableL);OL=OL+64*eps(max(1,OL));
+ odmax=ta./P.J+abs([P.J(3)-P.J(2);P.J(1)-P.J(3);P.J(2)-P.J(1)])./P.J*O^2/2;odmax=odmax+64*eps(max(1,odmax));
+ om=inter120(add120(iv120(om0),mul120(si,range120(-odmax,odmax))),range120(-O*ones(3,1),O*ones(3,1)));
+ % Enclose initial floating point rotation (mathematical exact unit state assumed).
+ R0i=range120(R0(:)-16*eps,R0(:)+16*eps);R=inter120(add120(R0i,range120(-H*O*ones(9,1),H*O*ones(9,1))),range120(-ones(9,1),ones(9,1)));
+ q=inter120(add120(iv120(q0),range120(-H*OL*ones(3,1),H*OL*ones(3,1))),range120(-ones(3,1),ones(3,1)));
+ ol=add120(iv120(ol0),range120(-H*Tm/(P.m*P.cableL)*ones(3,1),H*Tm/(P.m*P.cableL)*ones(3,1)));
+ % Two fixed enclosure contractions (not numerical time steps). If X is a
+ % valid tube then x0+[0,H]*f(X,U) is also one. Intersect valid tubes.
+ for it=1:2
+  od=mul120(ji,sub120(urTau120(ur,a.tz),cross120(om,mul120(J,om))));
+  rd=cat(1,mat120(R,cross120(om,iv120([1;0;0]))),mat120(R,cross120(om,iv120([0;1;0]))),mat120(R,cross120(om,iv120([0;0;1]))));
+  qd=cross120(ol,q);old=neg120(mul120(mi,cross120(q,mul120(T,R(7:9,:,:)))));
+  om=inter120(om,add120(iv120(om0),mul120(si,od)));R=inter120(R,add120(R0i,mul120(si,rd)));
+  q=inter120(q,add120(iv120(q0),mul120(si,qd)));ol=inter120(ol,add120(iv120(ol0),mul120(si,old)));
+ end
+ % Derivatives of body axis and cable, with constant held torque and ddT.
+ e3=iv120([0;0;1]);od=mul120(ji,sub120(tau,cross120(om,mul120(J,om))));
+ odd=neg120(mul120(ji,add120(cross120(od,mul120(J,om)),cross120(om,mul120(J,od)))));
+ t1=cross120(om,e3);t2=add120(cross120(om,t1),cross120(od,e3));
+ t3=add120(cross120(om,t2),add120(cross120(od,t1),add120(cross120(om,cross120(od,e3)),cross120(odd,e3))));
+ b=R(7:9,:,:);bd=mat120(R,t1);bdd=mat120(R,t2);bddd=mat120(R,t3);
+ f=mul120(T,b);fd=add120(mul120(Td,b),mul120(T,bd));
+ fdd=add120(mul120(nu,b),add120(mul120(iv120(2),mul120(Td,bd)),mul120(T,bdd)));
+ fddd=add120(mul120(iv120(3),add120(mul120(nu,bd),mul120(Td,bdd))),mul120(T,bddd));
+ v=cross120(ol,q);old=neg120(mul120(mi,cross120(q,f)));
+ ac=add120(cross120(old,q),cross120(ol,v));oldd=neg120(mul120(mi,add120(cross120(v,f),cross120(q,fd))));
+ jerk=add120(cross120(oldd,q),add120(mul120(iv120(2),cross120(old,v)),cross120(ol,ac)));
+ olddd=neg120(mul120(mi,add120(cross120(ac,f),add120(mul120(iv120(2),cross120(v,fd)),cross120(q,fdd)))));
+ snap=add120(cross120(olddd,q),add120(mul120(iv120(3),add120(cross120(oldd,v),cross120(old,ac))),cross120(ol,jerk)));
+ % FQdot = BQddot + kQ*BQdot. Negative squares bounded by secant.
+ cq2=iv120(2*c.cQ);omxy=om(1:2,:,:);odxy=od(1:2,:,:);
+ BQd=sub120(bd(3,:,:),mul120(cq2,dot120(omxy,odxy)));
+ BQdd=add120(sub120(bdd(3,:,:),mul120(cq2,dot120(omxy,odd(1:2,:,:)))),mul120(cq2,negsq120(odxy)));
+ FQd=add120(BQdd,mul120(iv120(c.kQ),BQd));
+ % Backstep E, z, e. These formulas are the exact derivatives of REV119.
+ z=sub120(sub120(mul120(fi,f),e3),mul120(iv120(c.kap),v));
+ zd=sub120(mul120(fi,fd),mul120(iv120(c.kap),ac));
+ zdd=sub120(mul120(fi,fdd),mul120(iv120(c.kap),jerk));
+ zddd=sub120(mul120(fi,fddd),mul120(iv120(c.kap),snap));
+ mui=recip120(iv120(c.mu));kb=iv120(c.kb);mu=iv120(c.mu);nb=iv120(c.nuB);
+ ee=add120(sub120(zd,mul120(mui,v)),mul120(kb,z));
+ ed=add120(sub120(zdd,mul120(mui,ac)),mul120(kb,zd));
+ edd=add120(sub120(zddd,mul120(mui,jerk)),mul120(kb,zdd));
+ Ed=sub120(neg120(v(3,:,:)),mul120(iv120(2*c.cL),dot120(v,ac)));
+ Edd=sub120(neg120(ac(3,:,:)),mul120(iv120(2*c.cL),add120(dot120(ac,ac),dot120(v,jerk))));
+ Bd=sub120(sub120(Ed,mul120(mu,dot120(z,zd))),mul120(nb,dot120(ee,ed)));
+ Bdd=add120(sub120(Edd,mul120(mu,add120(dot120(zd,zd),dot120(z,zdd)))),mul120(nb,sub120(negsq120(ed),dot120(ee,edd))));
+ FLd=add120(Bdd,mul120(kb,Bd));
+ L=[robust120(FQd);robust120(FLd)];assert(all(isfinite(L(:))),'CBF_REAL_ANGLE_SD:BoundNonfinite');
+end
+
+
+function r=urTau120(u,tz),r=cat(1,u(2:3,:,:),iv120(tz));end
+
+
+function a=iv120(x),x=x(:);a=cat(3,x,x);end
+
+
+function a=range120(l,h),a=out120(l(:),h(:));end
+
+
+function a=out120(l,h)
+ a=cat(3,l-eps(max(abs(l),realmin)),h+eps(max(abs(h),realmin)));z=l==0&h==0;
+ % Do not zero underflow products; eps padding remains safe. Exact zero
+ % coefficient identities are handled explicitly by multiplication/addition.
+ assert(all(isfinite(a(:)))&&all(l(:)<=h(:)),'CBF_REAL_ANGLE_SD:Interval');
+end
+
+
+function a=aff120(C,D),x=[C(:),diag(D(:))];a=cat(3,x,x);end
+
+
+function a=affconst120(a),a=cat(2,a,zeros(size(a,1),3,2));end
+
+
+function a=expand120(a,b),if size(a,2)==1&&size(b,2)==4,a=affconst120(a);end,end
+
+
+function c=add120(a,b)
+ a=expand120(a,b);b=expand120(b,a);c=out120(a(:,:,1)+b(:,:,1),a(:,:,2)+b(:,:,2));
+end
+
+
+function b=neg120(a),b=-a(:,:,[2,1]);end
+
+
+function c=sub120(a,b),c=add120(a,neg120(b));end
+
+
+function c=mul120(a,b)
+ assert(size(a,2)==1||size(b,2)==1,'CBF_REAL_ANGLE_SD:NonAffineProduct');
+ p=cat(3,a(:,:,1).*b(:,:,1),a(:,:,1).*b(:,:,2),a(:,:,2).*b(:,:,1),a(:,:,2).*b(:,:,2));c=out120(min(p,[],3),max(p,[],3));
+end
+
+
+function b=recip120(a),assert(all(a(:)>0));b=out120(1./a(:,:,2),1./a(:,:,1));end
+
+
+function c=inter120(a,b)
+ l=max(a(:,:,1),b(:,:,1));h=min(a(:,:,2),b(:,:,2));assert(all(l(:)<=h(:)),'CBF_REAL_ANGLE_SD:EmptyTube');c=cat(3,l,h);
+end
+
+
+function c=cross120(a,b)
+ c=sub120(mul120(a([2 3 1],:,:),b([3 1 2],:,:)),mul120(a([3 1 2],:,:),b([2 3 1],:,:)));
+end
+
+
+function s=sum120(a)
+ s=a(1,:,:);for i=2:size(a,1),s=add120(s,a(i,:,:));end
+end
+
+
+function c=dot120(a,b),c=sum120(mul120(a,b));end
+
+
+function c=mat120(R,v)
+ c=add120(mul120(R(1:3,:,:),v(1,:,:)),add120(mul120(R(4:6,:,:),v(2,:,:)),mul120(R(7:9,:,:),v(3,:,:))));
+end
+
+
+function b=rangeaff120(a)
+ a=affconstif120(a);r=iv120(zeros(size(a,1),1));for j=2:4,r=add120(r,range120(zeros(size(a,1),1),max(abs(a(:,j,1)),abs(a(:,j,2)))));end
+ b=add120(a(:,1,:),cat(3,-r(:,:,2),r(:,:,2)));
+end
+
+
+function a=affconstif120(a),if size(a,2)==1,a=affconst120(a);end,end
+
+
+function b=negsq120(a)
+ % For every component l<=a(z)<=h: -a^2 >= -(l+h)*a+lh.
+ r=rangeaff120(a);l=iv120(r(:,:,1));h=iv120(r(:,:,2));b=sum120(sub120(mul120(l,h),mul120(add120(l,h),a)));
+end
+
+
+function v=robust120(a)
+ % For affine interval coefficients, pick slope midpoint and subtract
+ % each coefficient radius, valid for all normalized input coordinates.
+ a=affconstif120(a);lo=a(1,2:4,1);hi=a(1,2:4,2);m=lo+(hi-lo)/2;
+ rad=max(m-lo,hi-m);b=a(1,1,1);for j=1:3,b=b-rad(j);b=b-eps(max(abs(b),realmin));end
+ v=[b,m];
+end
+
+
+function r=urTau121(u,tz),r=cat(1,u(2:3,:,:),iv121(tz));end
+
+
+function a=iv121(x),x=x(:);a=cat(3,x,x);end
+
+
+function a=range121(l,h),a=out121(l(:),h(:));end
+
+
+function a=out121(l,h)
+ % Same binary64 outward padding as REV120. Hot operations checked at
+ % tube intersection and final rows; not a directed-rounding proof.
+ a=cat(3,l-eps(max(abs(l),realmin)),h+eps(max(abs(h),realmin)));
+end
+
+
+function a=aff121(C,D),x=[C(:),diag(D(:))];a=cat(3,x,x);end
+
+
+function a=affconst121(a),a=cat(2,a,zeros(size(a,1),3,2));end
+
+
+function a=expand121(a,b),if size(a,2)==1&&size(b,2)==4,a=affconst121(a);end,end
+
+
+function c=add121(a,b)
+ a=expand121(a,b);b=expand121(b,a);c=out121(a(:,:,1)+b(:,:,1),a(:,:,2)+b(:,:,2));
+end
+
+
+function b=neg121(a),b=-a(:,:,[2,1]);end
+
+
+function c=sub121(a,b),c=add121(a,neg121(b));end
+
+
+function c=mul121(a,b)
+ assert(size(a,2)==1||size(b,2)==1,'CBF_REAL_ANGLE_SD:NonAffineProduct');
+ p=a(:,:,1).*b(:,:,1);q=a(:,:,1).*b(:,:,2);r=a(:,:,2).*b(:,:,1);t=a(:,:,2).*b(:,:,2);
+ c=out121(min(min(p,q),min(r,t)),max(max(p,q),max(r,t)));
+end
+
+
+function b=recip121(a),assert(all(a(:)>0));b=out121(1./a(:,:,2),1./a(:,:,1));end
+
+
+function c=inter121(a,b)
+ l=max(a(:,:,1),b(:,:,1));h=min(a(:,:,2),b(:,:,2));assert(all(l(:)<=h(:)),'CBF_REAL_ANGLE_SD:EmptyTube');c=cat(3,l,h);
+end
+
+
+function c=cross121(a,b)
+ p=mul121(a([2 3 1 3 1 2],:,:),b([3 1 2 2 3 1],:,:));c=sub121(p(1:3,:,:),p(4:6,:,:));
+end
+
+
+function s=sum121(a)
+ % Only one, two or three vector components; preserve outward rounding.
+ s=a(1,:,:);for i=2:size(a,1),s=add121(s,a(i,:,:));end
+end
+
+
+function c=dot121(a,b),c=sum121(mul121(a,b));end
+
+
+function c=mat121(R,v)
+ p=mul121(R,v([1 1 1 2 2 2 3 3 3],:,:));c=add121(p(1:3,:,:),add121(p(4:6,:,:),p(7:9,:,:)));
+end
+
+
+function b=rangeaff121(a)
+ a=affconstif121(a);r=iv121(zeros(size(a,1),1));for j=2:4,r=add121(r,range121(zeros(size(a,1),1),max(abs(a(:,j,1)),abs(a(:,j,2)))));end
+ b=add121(a(:,1,:),cat(3,-r(:,:,2),r(:,:,2)));
+end
+
+
+function a=affconstif121(a),if size(a,2)==1,a=affconst121(a);end,end
+
+
+function b=negsq121(a)
+ % For every component l<=a(z)<=h: -a^2 >= -(l+h)*a+lh.
+ r=rangeaff121(a);l=iv121(r(:,:,1));h=iv121(r(:,:,2));b=sum121(sub121(mul121(l,h),mul121(add121(l,h),a)));
+end
+
+
+function v=robust121(a)
+ % For affine interval coefficients, pick slope midpoint and subtract
+ % each coefficient radius, valid for all normalized input coordinates.
+ a=affconstif121(a);lo=a(1,2:4,1);hi=a(1,2:4,2);m=lo+(hi-lo)/2;
+ rad=max(m-lo,hi-m);b=a(1,1,1);for j=1:3,b=b-rad(j);b=b-eps(max(abs(b),realmin));end
+ v=[b,m];
+end
+
+
+function L=signrows121(a)
+ % Exact lower envelope of uncertain affine coefficients on [-1,1]^3.
+ % For every z, min of all 8 corner slopes is a valid lower bound.
+ a=affconstif121(a);l=a(1,2:4,1);h=a(1,2:4,2);
+ persistent bits;if isempty(bits),bits=dec2bin(0:7,3)-'0';end
+ L=zeros(1,4,8);for j=1:8,L(1,:,j)=[a(1,1,1),l.*(1-bits(j,:))+h.*bits(j,:)];end
+end
+
+
+function od=gyro121(om,tau,ji,g)
+ % Euler equations with moment differences factored BEFORE interval evaluation.
+ od=add121(mul121(ji,tau),mul121(g,mul121(om([2 3 1],:,:),om([3 1 2],:,:))));
+end
+
+
+
+function c=cfg124()
+% Fixed as tested (P0); Tref uses actual m*l/(2*cL) in each hold.
+c=struct('kind','NEW','cableKind','BACK','cQ',.0105,'kQ',4, ...
+ 'cL',.762*2/(2*(.762+.14)*9.81),'mu',.25,'nuB',.005,'kap',.1,'kb',4,'guard',32);
+end
+
+
+function r=rows119(z,o,c) %#ok<INUSD>
+ r=z;r.A=zeros(0,3);r.b=[];r.names={};r.stages={};r.h=[];r.hTaylor={};
+ for j=1:numel(z.names)
+  if strcmp(z.names{j},'BODY_TILT')
+   om=z.omegaTaylor(1:2,1);omd=z.omegaTaylor(1:2,2);
+   B=z.hTaylor{j}(1)-c.cQ*(om.'*om);dB=z.hTaylor{j}(2)-2*c.cQ*(om.'*omd);
+   aa=-2*c.cQ*om.'*z.omegaA(1:2,:);
+   r=append119(r,z.names{j},[B;dB+c.kQ*B],aa,z.h(j),z.hTaylor{j},z.w);
+  elseif strcmp(z.names{j},'CABLE_TILT')
+   [s,aa]=backrow119(z,c,j);r=append119(r,z.names{j},s,aa,z.h(j),z.hTaylor{j},z.w);
+  else,error('CBF_REAL_ANGLE_SD:UnexpectedAngle');end
+ end
+ r.lower=[];r.last=zeros(numel(r.stages),1);for j=1:numel(r.stages),s=r.stages{j};r.lower=[r.lower;s(1:end-1)];r.last(j)=s(end);end
+ assert(all(isfinite([r.A(:);r.b;r.lower])),'CBF_REAL_ANGLE_SD:Nonfinite');
+end
+
+
+function r=append119(r,n,s,A,h,v,w)
+ r.names{end+1}=n;r.stages{end+1}=s(:);r.A(end+1,:)=A;r.b(end+1,1)=s(end)-A*w;r.h(end+1,1)=h;r.hTaylor{end+1}=v;
+end
+
+
+function [st,A]=backrow119(z,c,j)
+ % All derivatives from the original 3D model. Force f=T*b3, not virtual input.
+ % E=h-cL|qdot|^2; fref scale m*l/(2*cL), fixed during hold.
+ Tref=z.ml/(2*c.cL);v=-z.cableAxisTaylor(:,2);a=-2*z.cableAxisTaylor(:,3);jerk=-6*z.cableAxisTaylor(:,4);
+ f=z.forceTaylor(:,1)/Tref;fd=z.forceTaylor(:,2)/Tref;fdd=2*z.forceTaylor(:,3)/Tref;
+ zz=f-[0;0;1]-c.kap*v;zd=fd-c.kap*a;zdd=fdd-c.kap*jerk;
+ ee=zd-v/c.mu+c.kb*zz;ed=zdd-a/c.mu+c.kb*zd;
+ E=z.hTaylor{j}(1)-c.cL*dot(v,v);dE=z.hTaylor{j}(2)-2*c.cL*dot(v,a);
+ B1=E-.5*c.mu*dot(zz,zz);B2=B1-.5*c.nuB*dot(ee,ee);
+ dB2=dE-c.mu*dot(zz,zd)-c.nuB*dot(ee,ed);
+ st=[E;B1;B2;dB2+c.kb*B2];A=-c.nuB*ee.'*z.forceA/Tref;
+end
+
+
+function r=anglefast119(a,w,c)
+ % Exact time derivatives at an angular state, independent of RK4 prediction.
+ y=a.y;P=a.P;R=rot119(y(1:4));e=R(:,3);om=y(5:7);J=P.J;ml=P.m*P.cableL;
+ omd=([w(2:3);a.tz]-cross(om,J.*om))./J;ed=R*cross(om,[0;0;1]);edd=R*(cross(om,cross(om,[0;0;1]))+cross(omd,[0;0;1]));
+ f=y(20)*e;fd=y(21)*e+y(20)*ed;fdd=w(1)*e+2*y(21)*ed+y(20)*edd;
+ q=y(14:16);ol=y(17:19);v=cross(ol,q);old=-cross(q,f)/ml;acc=cross(old,q)+cross(ol,v);oldd=-(cross(v,f)+cross(q,fd))/ml;
+ jerk=cross(oldd,q)+2*cross(old,v)+cross(ol,acc);olddd=-(cross(acc,f)+2*cross(v,fd)+cross(q,fdd))/ml;
+ snap=cross(olddd,q)+3*cross(oldd,v)+3*cross(old,acc)+cross(ol,jerk);
+ Db=[zeros(3,1),-R(:,2)/J(1),R(:,1)/J(2)];G=[e,y(20)*Db(:,2:3)];Dp=-(eye(3)-q*q.')*G/ml;
+ b=[e(3)-cosd(a.o.bodyDeg),ed(3),edd(3)/2,0,0];l=-[q(3),v(3),acc(3)/2,jerk(3)/6,snap(3)/24];l(1)=l(1)-cosd(a.o.cableDeg);
+ z=struct('names',{{'BODY_TILT','CABLE_TILT'}},'h',[b(1);l(1)],'hTaylor',{{b,l}},'A',[Db(3,:);-Dp(3,:)],'b',[0;0],'stages',{{[b(1);0],[l(1);0]}},'w',w,'omegaTaylor',[om,omd],'omegaA',[zeros(3,1),[1/J(1);0;0],[0;1/J(2);0]],'bodyAxisTaylor',[e,ed,edd/2,zeros(3,2)],'bodyAxisA',Db,'cableAxisTaylor',-[q,v,acc/2,jerk/6,snap/24],'cableAxisA',-Dp,'forceTaylor',[f,fd,fdd/2],'forceA',G,'ml',ml);
+ r=rows119(z,a.o,c);
+end
+
+
+
+function out=obs127(y,w,tauZ,P,G,parts,opt,plan)
 % REV60: parameterized CT HOCBF evaluator; REV58 mathematical core.
 % plan is selected once at the control tick. PW eta and FIXED normal are
 % held parameters on the interval. SHAPE and PW normals vary with state.
@@ -337,7 +1293,7 @@ validateattributes(y,{'double'},{'numel',21,'finite','real'});
 validateattributes(w,{'double'},{'numel',3,'finite','real'});
 validateattributes(opt.obsLambda,{'numeric'},{'numel',4,'positive','finite'});
 mode=char(opt.mode);assert(ismember(mode,{'CENTER','SHAPE','PW','FIXED_SHAPE','SELECTIVE'}),'REV55:Mode');
-J=CBF_REAL_D2T_JET(y(1:19),y(20),y(21),w(1),[w(2:3);tauZ],P);X=J.extendedTaylor;
+J=jet127(y(1:19),y(20),y(21),w(1),[w(2:3);tauZ],P);X=J.extendedTaylor;
 p=X(14:16,:);q=y(1:4);a=q(1);b=q(2);c=q(3);d=q(4);
 R=[a*a+b*b-c*c-d*d,2*(b*c-a*d),2*(b*d+a*c);2*(b*c+a*d),a*a-b*b+c*c-d*d,2*(c*d-a*b);2*(b*d-a*c),2*(c*d+a*b),a*a-b*b-c*c+d*d];
 e=R(:,3);Db=[zeros(3,1),-R(:,2)/P.J(1),R(:,1)/P.J(2)];
@@ -390,33 +1346,7 @@ for m=1:numel(types)
         A(end+1,:)=aa;st{end+1}=ss;hT{end+1}=h;names{end+1}=sprintf('%s_%d_%s',types{m},j,label);normals(:,k)=n;
     end
 end
-if opt.extras
-    qb=zeros(1,5);sg=[1,-1,-1,1];for j=1:4,qb=qb+sg(j)*mul_series49(X(j,:),X(j,:));end
-    qb(1)=qb(1)-cosd(opt.bodyDeg);hc=-p(3,:);hc(1)=hc(1)-cosd(opt.cableDeg);
-    if opt.bodyEnabled
-        st=[st,{stages(qb,opt.bodyLambda)}];hT=[hT,{qb}];names=[names,{'BODY_TILT'}];A=[A;Db(3,:)];
-    end
-    if opt.cableEnabled
-        st=[st,{stages(hc,opt.cableLambda)}];hT=[hT,{hc}];names=[names,{'CABLE_TILT'}];A=[A;-Dp(3,:)];
-    end
-    if opt.groundEnabled
-        % Same shape descriptors for obstacle, ground, and rendering.
-        for j=1:numel(shGround)
-            f=shGround(j).fraction; de=shGround(j).long^2-shGround(j).short^2;
-            zg=X(10,:)-f*P.cableL*p(3,:);zg(1)=zg(1)-opt.groundZ;
-            zz=de*mul_series49(p(3,:),p(3,:));zz(1)=zz(1)+shGround(j).short^2;
-            sup=jetsqrt(zz);hground=zg-sup;
-            aa=DL(3,:)-(f*P.cableL+de*p(3,1)/sup(1))*Dp(3,:);
-            st=[st,{stages(hground,opt.groundLambda)}];hT=[hT,{hground}];
-            names=[names,{shGround(j).ground}];A=[A;aa];
-        end
-    end
-    if opt.tensionEnabled
-        [hh,BB]=extra_point51(X,P,struct('groundEnabled',false,'tensionEnabled',true,'tensionMin',opt.tensionMin),DL,Dp,Db);
-        st=[st,{stages(hh{1},opt.tensionLambda)}];hT=[hT,hh];names=[names,{'TENSION_MIN'}];A=[A;BB];
-    end
-end
-last=zeros(numel(st),1);low=[];hs=last;for i=1:numel(st),last(i)=st{i}(end);hs(i)=st{i}(1);low=[low;st{i}(1:end-1)];end
+last=zeros(numel(st),1);low=[];hs=last;for i=1:numel(st),last(i)=st{i}(end);hs(i)=hT{i}(1);low=[low;st{i}(1:end-1)];end
 [tension,~]=extra_point51(X,P,struct('groundEnabled',false,'tensionEnabled',true,'tensionMin',0),DL,Dp,Db);
 out=struct('tensionN',tension{1}(1),'A',A,'b',last-A*w,'last',last,'lower',low,'h',hs,'stages',{st},'hTaylor',{hT},'names',{names},'plan',plan,'normal',normals,'certifiedSampledData',false);
 assert(all(isfinite([A(:);out.b;low(:);normals(:)])),'REV55:Nonfinite');
@@ -430,7 +1360,11 @@ for j=1:numel(sh)
         'groundZ',opt.groundZ); %#ok<AGROW>
 end
 out.geometry=geo;
+if isfield(opt,'angleSDRevision') && opt.angleSDRevision==125 && opt.extras
+    out.angleSDRevision=125;
 end
+end
+
 function [h,aa,n,ss]=plane_row58(D,Q,Qo,p,delta,DC,Dp,mode,eta,fixedNormal,lambda)
 D0=D(:,1);
         M=Q.*(1-eta);M(:,:,1)=M(:,:,1)+eta*Qo;
@@ -462,9 +1396,11 @@ D0=D(:,1);
         aa=gD.'*DC+gp.'*Dp;ss=stages(h,lambda);
 end
 
+
 function s=stages(h,l)
 l=l(:);assert(ismember(numel(l),[2,4])&&all(isfinite(l))&&all(l>0),'REV55:Gains');d=h(:).*factorial((0:4)');s=zeros(numel(l)+1,1);s(1)=d(1);pol=1;for i=1:numel(l),pol=conv(pol,[l(i),1]);s(i+1)=pol*d(1:i+1);end
 end
+
 function [c,Q,label]=obstacle_shape(part,j)
 if ~isfield(part,'center'),error('CBFD2T:ObstacleCentre','centre missing');end
 c=double(part.center(:));
@@ -491,18 +1427,21 @@ label=sprintf('obstacle%d',j);
 if isfield(part,'obstacleName'),label=char(part.obstacleName);
 elseif isfield(part,'name'),label=char(part.name);end
 end
+
 function s=jetdot(A,B)
 s=zeros(1,5);
 for k=0:4
     for j=0:k,s(k+1)=s(k+1)+A(:,j+1).'*B(:,k-j+1);end
 end
 end
+
 function V=jetvector(A,b)
 V=zeros(3,5);
 for k=0:4
     for j=0:k,V(:,k+1)=V(:,k+1)+A(:,j+1)*b(k-j+1);end
 end
 end
+
 function s=jetquad(n,Q)
 V=zeros(3,5);
 for k=0:4
@@ -510,6 +1449,7 @@ for k=0:4
 end
 s=jetdot(n,V);
 end
+
 function r=jetsqrt(s)
 if s(1)<=0 || ~isfinite(s(1)),error('CBFD2T:Support','Invalid square root');end
 r=zeros(1,5);r(1)=sqrt(s(1));
@@ -519,6 +1459,7 @@ for k=1:4
     r(k+1)=(s(k+1)-crossTerms)/(2*r(1));
 end
 end
+
 function b=jetinverse(a)
 if abs(a(1))<1e-12,error('CBFD2T:Inverse','Inverse singular');end
 b=zeros(1,5);b(1)=1/a(1);
@@ -528,9 +1469,11 @@ for k=1:4
     b(k+1)=-acc/a(1);
 end
 end
+
 function c=mul_series49(a,b)
 c=zeros(size(a));for k=1:size(a,2),c(:,k)=sum(a(:,1:k).*b(:,k:-1:1),2);end
 end
+
 function [h,B]=extra_point51(X,P,o,DL,Dp,Db)
 % Ordinary Taylor coefficients. Ground positions z_L and z_Q=z_L-L*p_z.
 % Tension N=-mL*radial. Relative degree 4/4/2 in the extended system.
@@ -551,6 +1494,7 @@ end
 
 
 
+
 function sh=shapes85(P,G,o)
  % Order matches obstacle rows. Shape OFF => its ground row OFF.
  sh=struct('type',{},'fraction',{},'short',{},'long',{},'ground',{});
@@ -561,10 +1505,11 @@ function sh=shapes85(P,G,o)
   sh(end+1)=mk85(name,o.offset/P.cableL,r,r,'GROUND_LOAD');
  end
 end
+
 function s=mk85(t,f,b,a,g),s=struct('type',t,'fraction',f,'short',b,'long',a,'ground',g);end
 
-% Archived REV94 source: CBF_REAL_D2T_JET (local scope).
-function jet = CBF_REAL_D2T_JET(x,T,dT,ddT,tau,P)
+
+function jet = jet127(x,T,dT,ddT,tau,P)
 % Twenty-one-state thrust-dynamic-extension time Taylor jet through order 4.
 % State y=[x(19);T;dT], controls v=[ddT;tauX;tauY], tauZ fixed.
 % Assumes ddT and all torques CONSTANT through the local continuous interval:
@@ -595,6 +1540,7 @@ jet=struct('stateTaylor',X,'extendedTaylor',Y, ...
     'control',[ddT;tau(1:2)],'fixedYawTorque',tau(3), ...
     'thrustIsZOH',false);
 end
+
 
 function f=rhs_taylor(X,Tc,tau,P,k)
 q=X(1:4,:);w=X(5:7,:);vL=X(11:13,:);
@@ -633,371 +1579,110 @@ for j=0:k
 end
 end
 
+
 function b=body_axis(q,k)
 b=[2*(conv_at(q(2,:),q(4,:),k)+conv_at(q(1,:),q(3,:),k)); ...
    2*(conv_at(q(3,:),q(4,:),k)-conv_at(q(1,:),q(2,:),k)); ...
    conv_at(q(1,:),q(1,:),k)-conv_at(q(2,:),q(2,:),k)- ...
    conv_at(q(3,:),q(3,:),k)+conv_at(q(4,:),q(4,:),k)];
 end
+
 function v=conv_at(a,b,k)
 v=0;for j=0:k,v=v+a(j+1)*b(k-j+1);end
 end
+
 function v=dot_at(a,b,k)
 v=0;for j=0:k,v=v+a(:,j+1).'*b(:,k-j+1);end
 end
+
 function v=cross_at(a,b,k)
 v=zeros(3,1);for j=0:k,v=v+cross(a(:,j+1),b(:,k-j+1));end
 end
 
-% Archived REV94 source: CBF_REAL_D2T_INPUT_KERNEL (local scope).
-function K=CBF_REAL_D2T_INPUT_KERNEL(T,q,H,B,varargin)
-% REV60: ideal constant-ddT quadratic hold, one-cycle stopping set.
-% Bernstein control points b0=T, b1=T+H*q/2, b2=T+H*q+H^2*nu/2.
-% b3=b2+H*(q+H*nu)/2. All in [Tmin,Tmax] => hold and stop set.
-% Within K_T the two endpoint linear constraints are necessary and sufficient.
-% Bounds are conservatively rounded in floating point. No motor bandwidth claim.
-validateattributes([T;q;H],{'numeric'},{'real','finite','numel',3});
-validateattributes(B,{'numeric'},{'real','finite','numel',2,'nonnegative'});
-assert(H>0&&B(2)>B(1),'CBF60:InputBounds','Invalid H or thrust limits');
-B=double(B(:));T=double(T);q=double(q);H=double(H);
-if ~isempty(varargin)
-    validateattributes(varargin{1},{'numeric'},{'scalar','real','finite'});
-    K=chain(T,q,H,B,double(varargin{1}));return;
+function Z=physicalTube106(X,w,S,D,H,P,tz)
+% Analytical enclosing tube: energy and componentwise Euler angular rates,
+% then a tighter cable angular acceleration from the cross-product angle.
+U=ia(iv(w),im(iv(S),D));hh=iv(H);T0=X(20,:);q0=X(21,:);T1=ia(T0,im(im(iv(.5),hh),q0));T2=ia(ia(T0,im(hh,q0)),im(im(iv(.5),isq(hh)),U(1,:)));Tb=hull(hull(T0,T1),T2);Tmax=iv(max(abs(Tb)));ml=im(iv(P.m),iv(P.cableL));M=ia(iv(P.m),iv(P.mL));J=iv(P.J(:));
+E0=isqrt(isum(im(J,isq(X(5:7,:)))));tau=[U(2:3,:);iv(tz)];W=ia(E0,im(hh,inorm(idiv(tau,isqrt(J)))));wc=idiv(W,isqrt(J));wn=idiv(W,isqrt(iv(min(P.J(:)))));om=X(5:7,:);ta=iv(max(abs(tau),[],2));O=zeros(3,2);
+for i=1:3
+ j=mod(i,3)+1;k=mod(i+1,3)+1;dif=isub(J(j,:),J(k,:));dif=iv(max(abs(dif)));O(i,:)=idiv(ia(ta(i,:),im(dif,im(iv(wc(j,2)),iv(wc(k,2))))),J(i,:));
 end
-K=struct('ok',false,'status','INITIAL_STOP_SET_UNCERTIFIED','hold',[Inf;-Inf], ...
- 'nu',[Inf;-Inf],'qRange',[-2*(T-B(1))/H;2*(B(2)-T)/H], ...
- 'startMargin',[T+H*q/2-B(1);B(2)-T-H*q/2], 'stop',-q/H);
-if T<B(1)||T>B(2),return;end
-b1=kernel101_ia(kernel101_iv(T),kernel101_im(kernel101_iv(.5),kernel101_im(kernel101_iv(H),kernel101_iv(q))));
-if b1(1)<B(1)||b1(2)>B(2),return;end
-% For initial K_T, b0,b1 inside; hold iff b2 inside (quadratic Bezier).
-lo=2*(B(1)-T-H*q)/H^2;hi=2*(B(2)-T-H*q)/H^2;
-K.hold=[lo;hi];
-lo=max(lo,(B(1)-T)/H^2-1.5*q/H);
-hi=min(hi,(B(2)-T)/H^2-1.5*q/H);
-stop=K.stop;
-if ~all(isfinite([lo;hi;stop]))||lo>hi||~chain(T,q,H,B,stop)
- K.status='STOP_WITNESS_NOT_CERTIFIED';return;end
-% Round both ends toward a certified witness. Convexity proves interval.
-for side=1:2
- if side==1,a=lo;else,a=hi;end
- if ~chain(T,q,H,B,a)
-  bad=a;good=stop;
-  for k=1:32
-   v=a+sign(stop-a)*eps(max(abs(a),realmin));
-   if v==a||abs(v-stop)>abs(a-stop),break;end
-   a=v;if chain(T,q,H,B,a),good=a;break;end;bad=a;
+omrad=im(hh,iv(O(:,2)));omBox=ia(om,[-omrad(:,2),omrad(:,2)]);omBox=intersectBox(omBox,[-wc(:,2),wc(:,2)]);wc2=iv(max(abs(omBox),[],2));ww=inorm(wc2);wn=iv(min(wn(2),ww(2)));
+q=X(1:4,:);p=X(14:16,:);b=[im(iv(2),ia(im(q(2,:),q(4,:)),im(q(1,:),q(3,:))));im(iv(2),isub(im(q(3,:),q(4,:)),im(q(1,:),q(2,:))));ia(isub(isub(isq(q(1,:)),isq(q(2,:))),isq(q(3,:))),isq(q(4,:)))];
+Wl0=inorm(X(17:19,:));base=idiv(Tmax,ml);Wl=ia(Wl0,im(hh,base));cr=inorm(cross106(p,b));ang=ia(cr,im(hh,ia(Wl,wn)));ld=im(base,iv(min(1,ang(2))));Wl=ia(Wl0,im(hh,ld));
+acc=ia(inorm(iv([P.dstx;P.dsty;-P.gravity])),idiv(ia(Tmax,im(ml,isq(Wl))),M));qrad=im(im(iv(.5),hh),wn);prad=im(hh,Wl);wlrad=im(hh,ld);vrad=im(hh,acc);posrad=ia(im(hh,iv(max(abs(X(11:13,:)),[],2))),im(im(iv(.5),isq(hh)),acc));
+r=[repmat(qrad(2),4,1);zeros(3,1);posrad(:,2);repmat(vrad(2),3,1);repmat(prad(2),3,1);repmat(wlrad(2),3,1);0;0];Z=ia(X,[-r,r]);Z(5:7,:)=omBox;Z(20,:)=Tb;Z(21,:)=ia(q0,im([0,H],U(1,:)));Z([1:4,14:16],1)=max(-1,Z([1:4,14:16],1));Z([1:4,14:16],2)=min(1,Z([1:4,14:16],2));assert(all(Z(:,1)<=Z(:,2)));
+end
+
+function r=cross106(a,b)
+r=zeros(3,2);for i=1:3,j=mod(i,3)+1;k=mod(i+1,3)+1;r(i,:)=isub(im(a(j,:),b(k,:)),im(a(k,:),b(j,:)));end
+end
+
+function Z=intersectBox(Z,Y),Z=[max(Z(:,1),Y(:,1)),min(Z(:,2),Y(:,2))];assert(all(Z(:,1)<=Z(:,2)),'REV101:Tube','Empty tube intersection');end
+
+function C=evalgraph(g,X)
+% Generated sparse DAG, vectorized by topological layer/op. No runtime
+% symbolic differentiation, per-input sampling or repeated flow evaluation.
+V=zeros(double(g.n),2);V(g.inp(:,1),:)=X(g.inp(:,2),:);V(g.con(:,1),:)=iv(g.con(:,2));
+for k=1:numel(g.groups)
+ a=g.groups{k};u=V(a(:,3),:);op=a(1,1);nonneg=false;
+ switch op
+ case 1,v=V(a(:,4),:);l=u(:,1)+v(:,1);h=u(:,2)+v(:,2);
+ case 2,V(a(:,2),:)=-u(:,[2 1]);continue;
+ case {3,4}
+  v=V(a(:,4),:);
+  if op==4
+   assert(all(v(:,1)>0|v(:,2)<0),'REV101:Divide','Graph denominator includes zero.');l=1./v(:,2);h=1./v(:,1);v=[l-eps(abs(l)),h+eps(abs(h))];
   end
-  if good==stop
-   for k=1:64
-    mid=bad+(good-bad)/2;if mid==bad||mid==good,break;end
-    if chain(T,q,H,B,mid),good=mid;else,bad=mid;end
-   end
-  end
-  a=good;
+  p=[u(:,1).*v(:,1),u(:,1).*v(:,2),u(:,2).*v(:,1),u(:,2).*v(:,2)];assert(all(isfinite(p(:))),'REV101:GraphOverflow');l=min(p,[],2);h=max(p,[],2);
+ case 5,p=u.*u;l=min(p,[],2);l(u(:,1)<=0&u(:,2)>=0)=0;h=max(p,[],2);nonneg=true;
+ case 6,assert(all(u(:,1)>=0),'REV101:Sqrt','Graph negative radicand.');l=sqrt(u(:,1));h=sqrt(u(:,2));nonneg=true;
+ otherwise,error('REV101:GraphOp');
  end
- if side==1,lo=a;else,hi=a;end
+ l=l-eps(abs(l));h=h+eps(abs(h));if nonneg,l=max(0,l);end;V(a(:,2),:)=[l,h];
 end
-K.nu=[lo;hi];K.ok=lo<=hi;K.status='OK';
-end
-function ok=chain(T,q,H,B,v)
-% Certify the actual binary64 terminal state admits a stopping input, too.
-if ~cert(T,q,H,B,v),ok=false;return;end
-te=T+H*q+.5*H^2*v;qe=q+H*v;
-ok=cert(te,qe,H,B,-qe/H);
-end
-function ok=cert(T,q,H,B,v)
-t=kernel101_iv(T);q0=kernel101_iv(q);h=kernel101_iv(H);nu=kernel101_iv(v);half=kernel101_iv(.5);
-b1=kernel101_ia(t,kernel101_im(half,kernel101_im(h,q0)));b2=kernel101_ia(kernel101_ia(t,kernel101_im(h,q0)),kernel101_im(half,kernel101_im(kernel101_im(h,h),nu)));
-qe=kernel101_ia(q0,kernel101_im(h,nu));b3=kernel101_ia(b2,kernel101_im(half,kernel101_im(h,qe)));z=[t;b1;b2;b3];
-ok=all(z(:,1)>=B(1)&z(:,2)<=B(2));
-end
-function r=kernel101_iv(x),x=double(x(:));r=[x,x];end
-
-function r=kernel101_out(l,h)
-if any(~isfinite([l(:);h(:)]))||any(l(:)>h(:)),error('SD52:Interval','Invalid interval arithmetic');end
-% One outward ulp at the computed value (at least realmin*eps relative
-% to normal scale; avoids relying on exact directed hardware rounding).
-r=[l-eps(max(abs(l),realmin)),h+eps(max(abs(h),realmin))];
-if any(~isfinite(r(:))),error('SD52:Interval','Overflow');end
+assert(all(isfinite(V(:)))&&all(V(:,1)<=V(:,2)),'REV101:GraphInterval');
+C=permute(reshape(V(g.out,:),[double(g.shape(:).'),2]),[2 1 3]);
 end
 
-function r=kernel101_ia(a,b)
-l=a(:,1)+b(:,1);h=a(:,2)+b(:,2);r=kernel101_out(l,h);
-% All ia callers supply the same row counts. Exact zero is identity.
-z=all(a==0,2);r(z,:)=b(z,:);z=all(b==0,2);r(z,:)=a(z,:);
+function v=col(C,j),v=reshape(C(:,j,:),size(C,1),2);end
+
+function v=aff(C,D),v=col(C,1);for j=1:3,v=ia(v,im(col(C,j+1),D(j,:)));end,end
+
+function r=icosdeg(d)
+assert(isscalar(d)&&d>=0&&d<=90);p=[3.141592653589793,3.141592653589793+eps(3.141592653589793)];x=idiv(im(iv(d),p),iv(180));x2=isq(x);r=iv(1);term=r;
+for k=1:14,term=idiv(im(ineg(term),x2),iv((2*k-1)*(2*k)));r=ia(r,term);end
+term=idiv(im(ineg(term),x2),iv(29*30));b=max(abs(term));r=ia(r,[-b,b]);
 end
 
-function r=kernel101_isub(a,b),r=kernel101_ia(a,-flip(b,2));end
+function c=iv(x),x=double(x(:));c=[x,x];end
 
-function r=kernel101_im(a,b)
-c=[a(:,1).*b(:,1),a(:,1).*b(:,2),a(:,2).*b(:,1),a(:,2).*b(:,2)];r=kernel101_out(min(c,[],2),max(c,[],2));z=all(a==0,2)|all(b==0,2);r(z,:)=0;
+function c=out(l,h)
+assert(all(isfinite(l(:)))&&all(isfinite(h(:)))&&all(l(:)<=h(:)),'REV101:Interval');c=[l-eps(abs(l)),h+eps(abs(h))];assert(all(isfinite(c(:))),'REV101:Overflow');
 end
 
+function c=ia(a,b),c=out(a(:,1)+b(:,1),a(:,2)+b(:,2));end
 
-% Archived REV94 source: Eul2Quat (local scope).
-function q = Eul2Quat(in1)
-% convert euler angle (roll-pitch-yaw angle) to quaternion
-% 【Input】 eul : euler angle
-% 【Output】q : quaternion
+function c=ineg(a),c=-a(:,[2 1]);end
 
-%    This function was generated by the Symbolic Math Toolbox version 9.3.
-%    2023/06/21 11:09:07
-% % algorithm
-% % syms eul [3 1] real
-% % phi = eul(1)/2;
-% % th  = eul(2)/2;
-% % psi = eul(3)/2;
-% % q0 = cos(phi)*cos(th)*cos(psi) + sin(phi)*sin(th)*sin(psi);
-% % q1 = sin(phi)*cos(th)*cos(psi) - cos(phi)*sin(th)*sin(psi);
-% % q2 = cos(phi)*sin(th)*cos(psi) + sin(phi)*cos(th)*sin(psi);
-% % q3 = cos(phi)*cos(th)*sin(psi) - sin(phi)*sin(th)*cos(psi);
-% % % Normalize quaternion
-% % tmp = sqrt(q0.^2 + q1.^2 + q2.^2 + q3.^2);
-% % q0 = q0/tmp;
-% % q1 = q1/tmp;
-% % q2 = q2/tmp;
-% % q3 = q3/tmp;
-% % q = [q0; q1; q2; q3];
-% % matlabFunction(q,"vars",{eul},"file","tmp.m")
+function c=isub(a,b),c=ia(a,ineg(b));end
 
+function c=im(a,b),v=[a(:,1).*b(:,1),a(:,1).*b(:,2),a(:,2).*b(:,1),a(:,2).*b(:,2)];c=out(min(v,[],2),max(v,[],2));end
 
-eul1 = in1(1,:);
-eul2 = in1(2,:);
-eul3 = in1(3,:);
-t2 = eul1./2.0;
-t3 = eul2./2.0;
-t4 = eul3./2.0;
-t5 = cos(t2);
-t6 = cos(t3);
-t7 = cos(t4);
-t8 = sin(t2);
-t9 = sin(t3);
-t10 = sin(t4);
-t11 = t8.*t9.*t10;
-t12 = t5.*t6.*t7;
-t13 = t5.*t6.*t10;
-t14 = t5.*t7.*t9;
-t15 = t6.*t7.*t8;
-t16 = t5.*t9.*t10;
-t17 = t6.*t8.*t10;
-t18 = t7.*t8.*t9;
-t19 = -t16;
-t20 = -t18;
-t21 = t11+t12;
-t22 = t14+t17;
-t23 = t13+t20;
-t24 = t15+t19;
-t25 = t21.^2;
-t26 = t22.^2;
-t27 = t23.^2;
-t28 = t24.^2;
-t29 = t25+t26+t27+t28;
-t30 = 1.0./sqrt(t29);
-q = [t21.*t30;t24.*t30;t22.*t30;t23.*t30];
-end
+function c=idiv(a,b),assert(all(b(:,1)>0|b(:,2)<0),'REV101:Divide','Interval denominator includes zero.');c=im(a,out(1./b(:,2),1./b(:,1)));end
 
-% Archived REV94 source: Quat2Eul (local scope).
-function eul = Quat2Eul(in1)
-    % convert quaternion to euler angle
-    % 【Input】q : quaternion
-    % 【Output】eul : euler angle
+function c=isq(a),aa=a.*a;l=min(aa,[],2);l(a(:,1)<=0&a(:,2)>=0)=0;c=out(l,max(aa,[],2));c(:,1)=max(0,c(:,1));end
 
-%    This function was generated by the Symbolic Math Toolbox version 9.3.
-%    2023/06/21 11:23:20
-% algorithm
-% % syms q [4 1] real
-% % nq=norm(q);
-% % q0 = q(1)/nq;
-% % q1 = q(2)/nq;
-% % q2 = q(3)/nq;
-% % q3 = q(4)/nq;
-% % phi = atan2((2*(q0.*q1 + q2.*q3)),(q0.^2 - q1.^2 - q2.^2 + q3.^2));
-% % th  = asin(2*(q0.*q2 - q1.*q3));
-% % psi = atan2((2*(q0.*q3 + q1.*q2)),(q0.^2 + q1.^2 - q2.^2 - q3.^2));
-% % eul = [phi; th; psi];
-% % matlabFunction(eul,"vars",{q},"file","tmp.m")
+function c=isqrt(a),assert(all(a(:,1)>=0),'REV101:Sqrt','Negative interval radicand.');c=out(sqrt(a(:,1)),sqrt(a(:,2)));c(:,1)=max(0,c(:,1));end
 
-q1 = in1(1,:);
-q2 = in1(2,:);
-q3 = in1(3,:);
-q4 = in1(4,:);
-t2 = abs(q1);
-t3 = abs(q2);
-t4 = abs(q3);
-t5 = abs(q4);
-t6 = q1.^2;
-t7 = q2.^2;
-t8 = q3.^2;
-t9 = q4.^2;
-t10 = t2.^2;
-t11 = t3.^2;
-t12 = t4.^2;
-t13 = t5.^2;
-t14 = t10+t11+t12+t13;
-t15 = 1.0./t14;
-t16 = t6.*t15;
-t17 = t7.*t15;
-t18 = t8.*t15;
-t19 = t9.*t15;
-t20 = -t18;
-eul = [atan2(q1.*q2.*t15.*2.0+q3.*q4.*t15.*2.0,t16-t17+t19+t20);asin(q1.*q3.*t15.*2.0-q2.*q4.*t15.*2.0);atan2(q1.*q4.*t15.*2.0+q2.*q3.*t15.*2.0,t16+t17-t19+t20)];
-end
+function c=hull(a,b),c=[min(a(:,1),b(:,1)),max(a(:,2),b(:,2))];end
 
-% Archived REV94 source: with_load_model_euler_for_HL (local scope).
-function dx = with_load_model_euler_for_HL(in1,in2,in3)
-%with_load_model_euler_for_HL
-%    DX = with_load_model_euler_for_HL(IN1,IN2,IN3)
-% Input order:
-% in1 (state) = ["", "", "", "roll", "pitch", "yaw", "dp1", "dp2", "dp3", "o1", "o2", "o3", "", "", "", "dpl1", "dpl2", "dpl3", "pT1", "pT2", "pT3", "ol1", "ol2", "ol3"];
-% in2 (input) = ["u1", "u2", "u3", "u4"];
-% in3 (parameter) = ["mass", "", "", "", "", "jx", "jy", "jz", "gravity", "", "", "", "", "", "", "", "", "", "", "loadmass", "cableL"];
-%    This function was generated by the Symbolic Math Toolbox version 24.2.
-%    2025/03/15 01:36:11
+function c=isum(a),c=iv(0);for k=1:size(a,1),c=ia(c,a(k,:));end;c(:,1)=max(0,c(:,1));end
 
-cableL = in3(:,21);
-dp1 = in1(7,:);
-dp2 = in1(8,:);
-dp3 = in1(9,:);
-dpl1 = in1(16,:);
-dpl2 = in1(17,:);
-dpl3 = in1(18,:);
-gravity = in3(:,9);
-jx = in3(:,6);
-jy = in3(:,7);
-jz = in3(:,8);
-m = in3(:,1);
-mL = in3(:,20);
-o1 = in1(10,:);
-o2 = in1(11,:);
-o3 = in1(12,:);
-ol1 = in1(22,:);
-ol2 = in1(23,:);
-ol3 = in1(24,:);
-pT1 = in1(19,:);
-pT2 = in1(20,:);
-pT3 = in1(21,:);
-pitch = in1(5,:);
-roll = in1(4,:);
-u1 = in2(1,:);
-u2 = in2(2,:);
-u3 = in2(3,:);
-u4 = in2(4,:);
-yaw = in1(6,:);
-t2 = cos(pitch);
-t3 = cos(roll);
-t4 = sin(pitch);
-t5 = sin(roll);
-t6 = m+mL;
-t7 = ol1.*pT2;
-t8 = ol2.*pT1;
-t9 = ol1.*pT3;
-t10 = ol3.*pT1;
-t11 = ol2.*pT3;
-t12 = ol3.*pT2;
-t13 = 1.0./cableL;
-t14 = -gravity;
-t15 = 1.0./jx;
-t16 = 1.0./jy;
-t17 = 1.0./jz;
-t18 = 1.0./m;
-t23 = pitch./2.0;
-t24 = roll./2.0;
-t25 = yaw./2.0;
-t19 = 1.0./t2;
-t20 = -t8;
-t21 = -t10;
-t22 = -t12;
-t26 = cos(t23);
-t27 = cos(t24);
-t28 = cos(t25);
-t29 = sin(t23);
-t30 = sin(t24);
-t31 = sin(t25);
-t32 = 1.0./t6;
-t33 = t7+t20;
-t34 = t9+t21;
-t35 = t11+t22;
-t39 = t26.*t27.*t28;
-t40 = t26.*t27.*t31;
-t41 = t26.*t28.*t30;
-t42 = t27.*t28.*t29;
-t43 = t26.*t30.*t31;
-t44 = t27.*t29.*t31;
-t45 = t28.*t29.*t30;
-t46 = t29.*t30.*t31;
-t36 = t33.^2;
-t37 = t34.^2;
-t38 = t35.^2;
-t47 = -t44;
-t48 = -t45;
-t52 = t39+t46;
-t53 = t42+t43;
-t49 = t36+t37+t38;
-t54 = t40+t48;
-t55 = t41+t47;
-t56 = t52.^2;
-t57 = t53.^2;
-t62 = t52.*t53.*2.0;
-t50 = cableL.*m.*t49;
-t58 = t54.^2;
-t59 = t55.^2;
-t60 = -t57;
-t63 = t52.*t55.*2.0;
-t64 = t53.*t54.*2.0;
-t66 = t54.*t55.*2.0;
-t61 = -t59;
-t65 = -t64;
-t67 = t62+t66;
-t68 = t63+t65;
-t69 = pT1.*t67.*u1;
-t70 = pT2.*t67.*u1;
-t71 = pT3.*t67.*u1;
-t77 = t56+t58+t60+t61;
-t72 = pT1.*t68.*u1;
-t73 = pT2.*t68.*u1;
-t74 = pT3.*t68.*u1;
-t78 = pT1.*t77.*u1;
-t79 = pT2.*t77.*u1;
-t80 = pT3.*t77.*u1;
-t81 = t70+t72;
-t82 = t74+t79;
-t85 = -pT1.*t32.*(t50-t69+t73-t80);
-t86 = -pT2.*t32.*(t50-t69+t73-t80);
-t87 = -pT3.*t32.*(t50-t69+t73-t80);
-mt1 = [dp1;dp2;dp3;t19.*(o1.*t2+o3.*t3.*t4+o2.*t4.*t5);o2.*t3-o3.*t5;t19.*(o3.*t3+o2.*t5);t85-cableL.*(ol2.*t33+ol3.*t34-pT2.*t13.*t18.*t81-pT3.*t13.*t18.*(t71-t78));t86-cableL.*(-ol1.*t33+ol3.*t35+pT1.*t13.*t18.*t81+pT3.*t13.*t18.*t82);t14+t87+cableL.*(ol1.*t34+ol2.*t35+pT2.*t13.*t18.*t82-pT1.*t13.*t18.*(t71-t78));t15.*u2+t15.*(jy.*o2.*o3-jz.*o2.*o3);t16.*u3-t16.*(jx.*o1.*o3-jz.*o1.*o3);t17.*u4+t17.*(jx.*o1.*o2-jy.*o1.*o2);dpl1;dpl2;dpl3;t85;t86;t14+t87;t35;-t9+t10;t33;-t13.*t18.*t82];
-mt2 = [-t13.*t18.*(t71-t78);t13.*t18.*t81];
-dx = [mt1;mt2];
-end
+function c=inorm(a),c=isqrt(isum(isq(a)));end
 
+% Archived REV94 source: CBF_REAL_D2T_ALL_EVAL (local scope).
 
-function b=readBytes101(f)
-fid=fopen(f,'rb');assert(fid>=0,'REV101:Read','Cannot read: %s',f);cl=onCleanup(@()fclose(fid)); %#ok<NASGU>
-b=fread(fid,inf,'*uint8');
-end
-function zipIoSmoke101(root,scratch)
-% Standard MATLAB ZIP functions; also check the actual destination volume.
-f=fullfile(scratch,'probe.bin');zp=[tempname(root),'.zip'];
-cl=onCleanup(@()deleteFiles101({zp})); %#ok<NASGU>
-b=uint8(mod((0:1048576)',256));writeBytes101(f,b);
-zip(zp,{'probe.bin'},scratch);delete(f);
-unzip(zp,scratch);r=readBytes101(f);
-assert(isequal(r,b),'REV101:ZipPreflight','ZIP round trip changed bytes');
-delete(f);delete(zp);assert(~isfile(f)&&~isfile(zp),'REV101:ZipPreflight','Temporary files still locked');
-end
-function removeScratch101(scratch)
-if isfolder(scratch),[ok,msg]=rmdir(scratch,'s');if ~ok,warning('REV101:Cleanup','%s: %s',scratch,msg);end,end
-end
-function deleteFiles101(files)
-for i=1:numel(files),if isfile(files{i}),delete(files{i});end,end
-end
-function writeBytes101(f,b)
-fid=fopen(f,'wb');assert(fid>=0,'REV101:Write');cl=onCleanup(@()fclose(fid)); %#ok<NASGU>
-assert(fwrite(fid,b,'uint8')==numel(b),'REV101:Write');
-end
-function h=hashBytes101(b)
-md=java.security.MessageDigest.getInstance('SHA-256');md.update(typecast(uint8(b(:)),'int8'));h=lower(reshape(dec2hex(typecast(md.digest(),'uint8'),2).',1,[]));
-end
 function G=loadGraph101()
 persistent cachedGraph
 if isempty(cachedGraph)
@@ -1008,6 +1693,7 @@ if isempty(cachedGraph)
 end
 G=cachedGraph;
 end
+
 function s=graphBase64101()
 s=[ ...
 'TUFUTEFCIDUuMCBNQVQtZmlsZSBQbGF0Zm9ybTogcG9zaXgsIENyZWF0ZWQgb246IFRodSBOb3YgMjYgMTk6MDA6MjYgMjAyNgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSU0PAAAAdbUC' ...
@@ -2328,4 +3014,30 @@ s=[ ...
 '/PxynxPbC/dIL8F9mYbPbGw7fypfvgVvp8KOn1/u+hPZjbrm8xeetM+ax6Cx16fts+YzaF7Dc/ZZY7Ka3zAlkw9XPtOX7PPL9vqKvcqXqvGK1zMNy+qN1Oc3U5+npj6/lfr8durztNTnd1Kf3019fi/1+f3U5w9Sn32+anwtptL1J/8PV7cb' ...
 '3Q==' ...
 ];
+end
+
+function deleteFiles101(files)
+for i=1:numel(files),if isfile(files{i}),delete(files{i});end,end
+end
+
+function writeBytes101(f,b)
+fid=fopen(f,'wb');assert(fid>=0,'REV101:Write');cl=onCleanup(@()fclose(fid)); %#ok<NASGU>
+assert(fwrite(fid,b,'uint8')==numel(b),'REV101:Write');
+end
+
+function h=hashBytes101(b)
+md=java.security.MessageDigest.getInstance('SHA-256');md.update(typecast(uint8(b(:)),'int8'));h=lower(reshape(dec2hex(typecast(md.digest(),'uint8'),2).',1,[]));
+end
+
+function unit129(P,c)
+% Synthetic hover, signs and full-domain direct-chord audit. No solver switch.
+a=struct('y',[1;0;0;0;zeros(5,1);1;zeros(3,1);0;0;-1;zeros(3,1);(P.m+P.mL)*P.gravity;0],'P',P,'H',.025,'tz',0,'S',[100;1;1],'o',struct('bodyDeg',40,'cableDeg',60));
+assert(numel(a.y)==21);lo=[-30000;-1;-1];hi=[30000;1;1];[A,ok]=angle129(a,c,lo,hi);assert(ok,'REV129:HoverHeight');
+for w=[[0;0;0],[100;.02;-.01],[-100;-.02;.01],[1000;.1;.1]]
+ t=zeros(4,1);for j=1:4,t(j)=norm(A.offset{j}+A.map{j}*(w./a.S))+A.rem(j,:)*[1;abs(w(1)/a.S(1))];end
+ e=A.h-[A.weight(1)*t(1)^2;sum(A.weight(2:4).*t(2:4).^2)];r=anglefast119(a,w,c);b0=[r.stages{1}(end-1);r.stages{2}(end-1)];
+ if all(w==0),assert(all(e>0),'REV129:HoverChord');end
+ [ss,Y]=ode45(@(~,y)rhs127(y,P,w,0),linspace(0,a.H,17),a.y,odeset('RelTol',1e-11,'AbsTol',1e-13));
+ for k=1:numel(ss),aa=a;aa.y=norm127(Y(k,:).');r=anglefast119(aa,w,c);v=[r.stages{1}(end-1);r.stages{2}(end-1)];assert(all(v>=b0+(ss(k)/a.H)*(e-b0)-1e-8),'REV129:ChordSelfTest');end
+end
 end

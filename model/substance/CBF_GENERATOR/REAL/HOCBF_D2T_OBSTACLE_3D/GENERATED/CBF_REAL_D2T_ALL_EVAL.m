@@ -69,11 +69,18 @@ end
 if opt.extras
     qb=zeros(1,5);sg=[1,-1,-1,1];for j=1:4,qb=qb+sg(j)*mul_series49(X(j,:),X(j,:));end
     qb(1)=qb(1)-cosd(opt.bodyDeg);hc=-p(3,:);hc(1)=hc(1)-cosd(opt.cableDeg);
+    if isfield(opt,'angleSDRevision') && opt.angleSDRevision==125
+        aa=struct('y',y,'P',P,'o',opt,'tz',tauZ,'H',opt.angleSDPeriod);
+        ar=CBF_REAL_D2T_ANGLE_ROWS('rows',aa,w);
+        assert(max(abs(ar.h-[qb(1);hc(1)]))<1e-9,'CBF_REAL_ANGLE_SD:GeometryMismatch');
+        st=[st,ar.stages];hT=[hT,{qb,hc}];names=[names,ar.names];A=[A;ar.A];
+    else
     if opt.bodyEnabled
         st=[st,{stages(qb,opt.bodyLambda)}];hT=[hT,{qb}];names=[names,{'BODY_TILT'}];A=[A;Db(3,:)];
     end
     if opt.cableEnabled
         st=[st,{stages(hc,opt.cableLambda)}];hT=[hT,{hc}];names=[names,{'CABLE_TILT'}];A=[A;-Dp(3,:)];
+    end
     end
     if opt.groundEnabled
         % Same shape descriptors for obstacle, ground, and rendering.
@@ -92,7 +99,7 @@ if opt.extras
         st=[st,{stages(hh{1},opt.tensionLambda)}];hT=[hT,hh];names=[names,{'TENSION_MIN'}];A=[A;BB];
     end
 end
-last=zeros(numel(st),1);low=[];hs=last;for i=1:numel(st),last(i)=st{i}(end);hs(i)=st{i}(1);low=[low;st{i}(1:end-1)];end
+last=zeros(numel(st),1);low=[];hs=last;for i=1:numel(st),last(i)=st{i}(end);hs(i)=hT{i}(1);low=[low;st{i}(1:end-1)];end
 [tension,~]=extra_point51(X,P,struct('groundEnabled',false,'tensionEnabled',true,'tensionMin',0),DL,Dp,Db);
 out=struct('tensionN',tension{1}(1),'A',A,'b',last-A*w,'last',last,'lower',low,'h',hs,'stages',{st},'hTaylor',{hT},'names',{names},'plan',plan,'normal',normals,'certifiedSampledData',false);
 assert(all(isfinite([A(:);out.b;low(:);normals(:)])),'REV55:Nonfinite');
@@ -106,6 +113,9 @@ for j=1:numel(sh)
         'groundZ',opt.groundZ); %#ok<AGROW>
 end
 out.geometry=geo;
+if isfield(opt,'angleSDRevision') && opt.angleSDRevision==125 && opt.extras
+    out.angleSDRevision=125;
+end
 end
 function [h,aa,n,ss]=plane_row58(D,Q,Qo,p,delta,DC,Dp,mode,eta,fixedNormal,lambda)
 D0=D(:,1);

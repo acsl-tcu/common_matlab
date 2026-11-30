@@ -152,7 +152,17 @@ try
     for nm={'obsLambda','cableLambda','groundLambda'},validateattributes(o.(nm{1}),{'numeric'},{'numel',4,'real','positive','finite'});end
     for nm={'bodyLambda','tensionLambda'},validateattributes(o.(nm{1}),{'numeric'},{'numel',2,'real','positive','finite'});end
     % Same evaluator and support function as REV58; eta held within tick.
+    o.angleSDRevision=125;
+    o.angleSDPeriod=dt;
     z=CBF_REAL_D2T_ALL_EVAL(y,zeros(3,1),tauZ,P,geom,parts,o);
+    assert(isfield(z,'angleSDRevision')&&z.angleSDRevision==125,'CBF_REAL_ANGLE_SD:Regenerate','Run generate_CBF_REAL_D2T_OBSTACLE after replacing source files.');
+    angleSD124=true;
+    aa124=struct('y',y,'P',P,'G',geom,'o',o,'tz',tauZ,'H',dt, ...
+        'lo',lo,'hi',hi,'S',cfg.paperControlScale(:),'W',W(:),'wn',[nuNom;raw(2:3)]);
+    info.paperAngleSDMode='SIGNED_ONEPASS';
+    info.paperAngleSDCertified=false;
+    info.paperAngleSDStageLabels={{'BQ','FQ'},{'E','B1','B2','FL'}};
+    info.proofScope='Ideal-model angle hold certificate only; obstacles/ground/tension sampled-data and recursive feasibility NOT certified';
     rows=struct('barrierBias',z.b,'barrierInfluence',z.A,'lowerStagesValid',all(z.lower>=0));
     % Legacy 5-row view only for fourth-order constraints; mixed rows logged
     % separately, preserving actual relative degrees and avoiding fake psi4.
@@ -162,6 +172,8 @@ try
     info.paperStageValues=rows.lowerStages;
     info.paperCurrentH=z.h(:).';info.currentH=z.h(:);
     info.paperAllStages=z.stages;info.paperConstraintDegree=deg;
+    info.paperAngleFinalRelativeDegree=[1;1]; % degree of BQ/B2 to w, not stage count
+    info.paperAngleStageCount=[2;4];
     info.paperAllLowerStages=z.lower;info.paperPlanePlan=z.plan;
     info.paperPlaneMethod=char(o.mode);info.constraintNames=z.names;
     info.paperFourthOrderIndices=four;
@@ -201,7 +213,24 @@ try
     zNom=wNom./S;
     zlo=lo./S;zhi=hi./S;
     zbox=min(max(zNom,zlo),zhi);
-    if isempty(bz)||all(bias+B*(S.*zbox)>=0)
+    if angleSD124
+        [w124,ok124,qp124,nom124,~,d124]=CBF_REAL_ANGLE_SD('solve',z,aa124);
+        info.paperAngleSDStatus=d124.status;
+        info.paperAngleSDPoint=d124.fastPoint;
+        info.paperAngleSDBoundCalls=d124.boundCalls;
+        info.paperAngleSDIntervalCalls=d124.intervalCalls;
+        info.paperAngleSDMin=[d124.v(2);d124.v(1)]; % body, cable hold lower bounds
+        info.paperAngleSDInitialOK=d124.angleInitialOK;
+        info.paperAngleSDQPMs=qp124;
+        info.paperAngleSDProofMs=d124.ms;
+        info.solverUsed=d124.iter>0;
+        info.nominalFeasible=nom124;
+        if ~ok124
+            info.status=['PAPER_ANGLE_SD_' d124.status];info.solverExitflag=-2;
+            info.elapsedMs=1000*toc(start);return;
+        end
+        z=w124./S;exitflag=1;
+    elseif isempty(bz)||all(bias+B*(S.*zbox)>=0)
         z=zbox;exitflag=1;
     elseif numel(bz)==1
         % Whiten the diagonal objective for the existing one-row solver.
@@ -223,6 +252,7 @@ try
     end
     % Round-off after scaling must not escape certified actuator box.
     w=min(hi,max(lo,S.*z(:)));
+    if angleSD124,w=w124;end % preserve the very input that was certified
     if any(~isfinite(w)) || ...
          any(bias+B*w < -1e-7)
         info.status='QP_RESIDUAL_FAILED';info.elapsedMs=1000*toc(start);return;
@@ -255,10 +285,20 @@ try
         'nu',nu,'dt',dt,'Tend',Tend,'qEnd',qEnd);
     info.success=true;
     info.modified=norm([Tend;w(2:3)]-raw(1:3),inf)>1e-9;
+    if angleSD124
+        info.paperAngleSDCertified=true; % conditional ideal-model hold proof, not global flight guarantee
+    end
     if rows.lowerStagesValid
         info.status='PAPER_CT_QP_FEASIBLE_SAMPLED_UNCERTIFIED';
     else
         info.status='PAPER_CT_QP_RECOVERY_LOWER_STAGE_NEGATIVE_UNCERTIFIED';
+    end
+    if angleSD124
+        if rows.lowerStagesValid
+            info.status='PAPER_ANGLE_SD_HOLD_OK_OTHER_SAMPLED_UNCERTIFIED';
+        else
+            info.status='PAPER_ANGLE_SD_HOLD_OK_OTHER_LOWER_NEGATIVE_UNCERTIFIED';
+        end
     end
 catch ME
     info.status='PAPER_EVALUATION_ERROR';

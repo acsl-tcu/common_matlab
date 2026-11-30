@@ -84,7 +84,8 @@ switch cbfId
         generatedSubfolder=fullfile('HOCBF_D2T_OBSTACLE_3D','GENERATED');
         requiredGenerated={'CBF_REAL_D2T_JET.m', ...
                            'CBF_REAL_D2T_OBSTACLE_EVAL.m', ...
-                           'CBF_REAL_D2T_ALL_EVAL.m'};
+                           'CBF_REAL_D2T_ALL_EVAL.m', ...
+                            'CBF_REAL_D2T_ANGLE_ROWS.m'};
         cfg.paperThrustState=struct('initialized',false,'T',NaN,'q',NaN);
         cfg.paperThrustBounds=[0;20];
         % REV60: no fixed dT/ddT caps. Kernel uses current T,q,H and bounds.

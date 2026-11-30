@@ -26,7 +26,12 @@ function objects = scene_cylinders_high_side()
 objects(1) = obs_cylinder('a',          [ 0.2,  10,  2], 1, 4.0, [  0,   0,   0]);
 objects(2) = obs_cylinder('b',          [-1.8,  15,  3], 2, 6, [ 0,   0,  0]);
 objects(3) = obs_cylinder('c',          [-0.3,  17,  2], 1, 4, [ 0,   0,  0]);
-% objects(4) = obs_cylinder('d',          [0.6,  23,  2], 2, 4, [ 0,   0,  0]);
+objects(4) = obs_cylinder('d',          [0.6,  23,  2], 2, 4, [ 0,   0,  0]);
+
+objects(5) = obs_cylinder('e',          [ 0.2,  0,  15], 1, 4.0, [  0,   90,   0]);
+objects(6) = obs_cylinder('f',          [-1.8,  1.5,  21], 2, 6, [ 90,   0,  0]);
+objects(7) = obs_cylinder('g',          [-0.3,  1.7,  25], 1, 4, [ 90,   90,  0]);
+objects(8) = obs_cylinder('h',          [0.6,  -2.3,  17], 2, 4, [ 0,   90,  0]);
 % objects(3) = obs_cylinder('cyl_C_pitch_tilt',        [12.5,  5.5,  8.5], 0.50, 5.8, [  0,  28, -15]);
 % objects(4) = obs_cylinder('cyl_D_roll_pitch',        [ 9.0, 11.0,  9.0], 0.40, 6.0, [ 25,  18,  60]);
 % objects(5) = obs_cylinder('cyl_E_long_oblique',      [14.0,  9.5, 10.5], 0.60, 7.0, [ 35, -20,  15]);
