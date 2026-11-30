@@ -1,0 +1,6 @@
+File: C:\Users\acsl_students\Documents\GitHub_subfolder\common_matlab\Data\Exp_data\result_nominal_fig8_freq10_Log(30-Nov-2026_18_37_15).mat
+Phase: f
+p RMSE: 0.0755816 0.163647 0.049994 (valid 2434/2434)
+sum = 0.289223
+v RMSE: 0.0782835 0.21482 0.0327863 (valid 2434/2434)
+sum = 0.32589

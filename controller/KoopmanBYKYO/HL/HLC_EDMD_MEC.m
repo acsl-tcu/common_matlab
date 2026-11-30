@@ -291,23 +291,23 @@ classdef HLC_EDMD_MEC < handle
             Be = obj.residual.B_err(:, idx);
             reg = obj.residual.pinv_damping * eye(size(Be, 2));
             % % ============================================================    ==%
-            % delta_active = (Be' * Be + reg) \ (Be' * rhs);
+            delta_active = (Be' * Be + reg) \ (Be' * rhs);
             % % % ==============================================================%
-            % % % % 重み付き
-            weight_p = 100*[1;1;1];
-            weight_q = [1;1;1];
-            weight_v = [1;1;1];
-            weight_w = [1;1;1];
-            % weight_r = 1;
-            weight_other = 1;
-
-            V26 = weight_other* ones(26,1);
-            V26(1:3) = weight_p;
-            V26(4:6) = weight_q;
-            V26(7:9) = weight_v;
-            V26(10:12) = weight_w;
-            V = diag(V26);
-            delta_active = (Be' *V* Be + reg) \ (Be' *V* rhs);
+            % % % % % 重み付き
+            % weight_p = 100*[1;1;1];
+            % weight_q = [1;1;1];
+            % weight_v = [1;1;1];
+            % weight_w = [1;1;1];
+            % % weight_r = 1;
+            % weight_other = 1;
+            % 
+            % V26 = weight_other* ones(26,1);
+            % V26(1:3) = weight_p;
+            % V26(4:6) = weight_q;
+            % V26(7:9) = weight_v;
+            % V26(10:12) = weight_w;
+            % V = diag(V26);
+            % delta_active = (Be' *V* Be + reg) \ (Be' *V* rhs);
             % % % ==============================================================%
 
             delta_u(idx) = delta_active;
