@@ -1,215 +1,145 @@
 classdef CBF_TRAJ_REFERENCE < handle
-% REV38: direct causal displacement correction; one order-seven return. Only the
-% five local base-reference constructions are selectable.
-    properties
+% Common local-affine target correction. One policy: REV162 STALL_GUIDE.
+% Current post-SLOAD jet + measured state + previous applied physical hold.
+% No independent model, extra HLC/CBF solve, reference probe or propagation.
+    properties (SetAccess=private)
         self
         cfg
-        mode='NOMINAL'
-        quietCount=0
+        st
         lastFlightTime=[]
-        previousP=[]
-        previousReference=[]
-        comparison=[]
-        correction=zeros(3,7)
-        center=zeros(3,1)
-        anchor=zeros(3,1)
-        probeCounter=0
-        correctionTransition
+        opts
+        blend
+        profileCfg
+        packetFcn
     end
     methods
         function obj=CBF_TRAJ_REFERENCE(agent,cfg)
-            obj.self=agent;
             req={'dt','cbfId','referenceMethod','waypointRef','hlc'};
-            if ~isstruct(cfg) || ~all(isfield(cfg,req))
-                error('CBFTraj:Configuration','Use REV38 Sim settings in README');
-            end
-            obsolete={'correctionMethod','returnMethod','method','nSubsteps', ...
-                'returnDuration','referenceProbeFraction','paperActuator', ...
-                'sensitivityEpsilon','shadowMaxOffsetM','shadowMaxVelocityMps', ...
-                'returnOmega','returnQuietCycles','settlePositionM','settleVelocityMps','settleDerivativeScaledM'};
-            if any(isfield(cfg,obsolete)),error('CBFTraj:ObsoleteConfiguration','Remove old settings; use REV38 README');end
+            assert(isstruct(cfg)&&all(isfield(cfg,req)),'CBFTraj:Configuration','Missing trajectory configuration');
             validateattributes(cfg.dt,{'numeric'},{'scalar','real','finite','positive'});
-            validateattributes(cfg.cbfId,{'numeric'},{'scalar','integer','>=',0,'<=',3});
-            validateattributes(cfg.referenceMethod,{'numeric'},{'scalar','integer','>=',1,'<=',5});
-            if ~isa(cfg.hlc,'HLC_SUSPENDED_LOAD_CBF_REAL')
-                error('CBFTraj:Configuration','REV38 uses the existing real-input HLC pure functions');
+            assert(cfg.hlc.cbfConfig.cbfId==cfg.cbfId&&abs(cfg.hlc.param.dt-cfg.dt)<1e-10,'CBFTraj:Configuration','HLC ID/dt mismatch');
+            obj.self=agent;obj.cfg=cfg;pc=cfg.hlc.cbfConfig;
+            % Compatibility only at initialization. Future schemes register
+            % their physical hold kind or their own packet adapter in INIT.
+            if ~isfield(pc,'inputProfileKind')
+                switch pc.cbfId
+                    case {0,1,2},pc.inputProfileKind='ZOH';
+                    case 3,pc.inputProfileKind='QUADRATIC_THRUST';
+                    otherwise,error('CBFTraj:HoldKind','Register the physical input profile in scheme INIT.');
+                end
             end
-            if cfg.hlc.cbfConfig.cbfId~=cfg.cbfId || abs(cfg.hlc.param.dt-cfg.dt)>1e-10
-                error('CBFTraj:Configuration','HLC ID/dt mismatch');
+            if ~isfield(pc,'cbfEnabled'),pc.cbfEnabled=pc.cbfId~=0;end
+            obj.profileCfg=pc;
+            if isfield(pc,'trajectoryPacketFcn')&&~isempty(pc.trajectoryPacketFcn)
+                obj.packetFcn=pc.trajectoryPacketFcn;
+            else
+                assert(any(strcmp(pc.inputProfileKind,{'ZOH','QUADRATIC_THRUST'})),'CBFTraj:HoldKind','Unsupported physical hold: %s',pc.inputProfileKind);
+                obj.packetFcn=@CBF_TRAJ_PHYSICAL_PACKET;
             end
-            obj.cfg=cfg;
-            obj.correctionTransition=transition(obj.rate(),cfg.dt);
+            % Same REV162 settings. Time-based dwell for other sample periods.
+            q=ceil(.4/cfg.dt-1e-10);
+            obj.opts=struct('alongReturnCap',.5,'crossReturnCap',.35,'returnGain',.6, ...
+                'crossDamping',.25,'forwardLook',.75,'backLook',.25,'margin',.15, ...
+                'quietSamples',q,'zeroDirectionSpeed',.005,'fullDirectionSpeed',.05, ...
+                'stallSpeed',.035,'stallSamples',2*q);
+            obj.blend=-expm1(-cfg.dt/.15);
+            obj.reset();
+            % The original waypoint still advances time and evaluates its jet
+            % once. Only the command for the NEXT interval is deferred.
+            assert(isprop(cfg.waypointRef,'deferProgressCommand')&&ismethod(cfg.waypointRef,'completeProgressCommand'), ...
+                'CBFTraj:WaypointVersion','Install the matching WAYPOINT_REFERENCE change.');
+            cfg.waypointRef.deferProgressCommand=true;
+        end
+        function reset(obj)
+            obj.st=struct('mode',0,'quiet',0,'age',0,'corr',zeros(3,7), ...
+                'trackingError',zeros(3,2),'detourAxis',zeros(3,1),'detourName','', ...
+                'detourComponent',NaN,'stallCount',0,'stallLatched',false,'stallName','', ...
+                'stallComponent',NaN);
+            obj.lastFlightTime=[];
         end
         function out=do(obj,varargin)
-            started=tic;time=varargin{1};cha=char(varargin{2});t=double(time.t);
-            base=obj.self.reference.result;
-            if ~isstruct(base) || ~isfield(base,'state') || ~isprop(base.state,'xd')
-                error('CBFTraj:ReferenceMissing','Run after SLOAD');
-            end
-            before=double(base.state.xd(:));deltaPV=zeros(6,1);fromTime=NaN;
-            prev=CBF_TRAJ_PHYSICAL_DIAG('FIRST_FLIGHT_CYCLE');status=prev.status;
+            total=tic;time=varargin{1};cha=char(varargin{2});t=double(time.t);H=obj.cfg.dt;
+            base=obj.self.reference.result;before=double(base.state.xd(:));out=base;after=before;
+            d=CBF_TRAJ_PHYSICAL_DIAG('FIRST_FLIGHT_CYCLE');d.returnGateReason=d.status;
+            packetMs=0;eventMs=0;stepMs=0;copyMs=0;governorMs=0;fromTime=NaN;
+            modes={'NOMINAL','CARRY','RETURN'};previousMode=modes{obj.st.mode+1};
+            trajectoryOnlyMs=0;
             if ~strcmp(cha,'f')
-                obj.resetCorrection();obj.lastFlightTime=[];obj.previousP=[];obj.previousReference=[];
-                out=makeOutput(obj,base,before,t,'NON_FLIGHT',deltaPV,prev,fromTime,cha,started);return
-            end
-            if numel(before)~=28 || any(~isfinite(before))
-                error('CBFTraj:Reference28Invalid','Expected finite post-SLOAD 28x1 jet');
-            end
-            if ~isempty(obj.lastFlightTime)
-                elapsed=t-obj.lastFlightTime;
-                if abs(elapsed-obj.cfg.dt)>max(1e-8,1e-4*obj.cfg.dt)
-                    status='NONREGULAR_FLIGHT_PERIOD';obj.degrade();
+                obj.reset();g=emptyGuide(false);g.reason='NON_FLIGHT';
+            else
+                assert(numel(before)==28&&isreal(before)&&all(isfinite(before)),'CBFTraj:Reference28Invalid','Expected finite post-SLOAD 28-element jet');
+                if ~isempty(obj.lastFlightTime)
+                    if abs(t-obj.lastFlightTime-H)<=max(1e-8,1e-4*H)
+                        fromTime=obj.lastFlightTime;tp=tic;
+                        packet=feval(obj.packetFcn,obj.self.controller.result,H,obj.profileCfg);
+                        packetMs=1000*toc(tp);te=tic;d=CBF_TRAJ_PHYSICAL_EVENT(packet);
+                        if isfield(packet,'holdDiag')&&~isempty(packet.holdDiag)
+                            z=packet.holdDiag;d.T0=z(1);d.Tdot0=z(2);d.TddotApplied=z(3);d.TddotBaseline=z(4);
+                            d.TendApplied=z(5);d.TendBaseline=z(6);d.TdotEndApplied=z(7);d.TdotEndBaseline=z(8);
+                        end
+                        eventMs=1000*toc(te);d.elapsedMs=packetMs+eventMs;
+                    else
+                        d.status='NONREGULAR_FLIGHT_PERIOD';d.returnGateReason=d.status;
+                    end
+                end
+                obj.lastFlightTime=t;
+                % Nominal fast path: no geometry, state copy or guide computation.
+                onlyStart=tic;
+                if d.active||obj.st.mode~=0
+                    ts=tic;est=obj.self.estimator.result.state;
+                    p=est.pL(:);v=est.vL(:);pd=est.p(:);parts=[];
+                    assert(all(isfinite([p;v;pd]))&&numel([p;v;pd])==9,'CBFTraj:StateInvalid','Need finite estimated pL,vL,p');
+                    if d.returnGate
+                        sr=obj.self.sensor.result;
+                        assert(isfield(sr,'cbfObservedWorld')&&isstruct(sr.cbfObservedWorld)&&isfield(sr.cbfObservedWorld,'parts'), ...
+                            'CBFTraj:Observation','Missing current obstacle observation; cannot screen return.');
+                        parts=sr.cbfObservedWorld.parts;
+                    end
+                    [s,after,g]=CBF_TRAJ_CORRECTION_STEP(obj.st,d,p,v,pd,before,parts,obj.blend,obj.opts);obj.st=s;
+                    stepMs=1000*toc(ts);
+                    tc=tic;
+                    if any(after~=before)
+                        st=state_copy(base.state);st.xd=after;st.p=after(1:3);st.v=after(5:7);out.state=st;
+                    end
+                    copyMs=1000*toc(tc);
                 else
-                    fromTime=obj.lastFlightTime;
-                    ctrl=obj.self.controller.result;
-                    % Keep the original-reference baseline alive during RETURN.
-                    % Do not restart a lost baseline until NOMINAL.
-                    track=strcmp(obj.mode,'CARRY') || ...
-                        (strcmp(obj.mode,'RETURN') && ~isempty(obj.comparison));
-                    allow=strcmp(obj.mode,'NOMINAL') || track;
-                    % In DEGRADED, the comparison stays latched off until
-                    % a valid quiet return; do not restart and sum errors.
-                    comp=obj.comparison;
-                    [deltaPV,prev,nextComparison]=CBF_TRAJ_PHYSICAL_HOLD_DIFF( ...
-                        ctrl,obj.previousP,obj.cfg.dt,obj.cfg.cbfId,obj.cfg.hlc,comp,track,allow,obj.previousReference);
-                    status=obj.applyInterval(prev,nextComparison);
+                    g=emptyGuide(d.returnGate);
                 end
+                trajectoryOnlyMs=1000*toc(onlyStart);
+                tg=tic;
+                % Exactly one governor command computation; no re-evaluation.
+                obj.cfg.waypointRef.completeProgressCommand(before(1:3),obj.st.mode~=0);
+                governorMs=1000*toc(tg);
             end
-            obj.lastFlightTime=t;
-            % Capture the physical parameters used by the immediately
-            % following HLC, rather than using next-sample mass estimates.
-            obj.previousP=obj.self.parameter.get(["mass","jx","jy","jz","gravity","loadmass","cableL"]);
-            % WAYPOINT has already advanced by the previously held command.
-            % Update only the NEXT held command, using the CURRENT corrected
-            % post-SLOAD load position. Do not advance virtual time again.
-            % In NOMINAL, keep the original WAYPOINT behavior untouched.
-            if ~strcmp(obj.mode,'NOMINAL')
-                wp=obj.cfg.waypointRef;
-                if wp.adaptiveProgress
-                    e=wp.load_error(before(1:3)+obj.correction(:,1));
-                    wp.lastPositionError=e;
-                    wp.heldRateCommand=CBF_TRAJ_PROGRESS_COMMAND(e,wp.slowdownStart,wp.slowdownFull,wp.minScale);
-                    wp.lastProgressScale=wp.heldRateCommand;
-                end
+            jet=after-before;c=obj.st.corr;wp=obj.cfg.waypointRef;
+            out.cbfTraj=struct('time',t,'sourceIntervalStart',fromTime,'sourceIntervalEnd',t, ...
+                'sourceStatus',g.reason,'cbfId',obj.cfg.cbfId,'mode',modes{obj.st.mode+1},'previousMode',previousMode, ...
+                'before28',before,'after28',after,'delta28',jet,'signedCarryPosition',c(:,1),'signedCarryVelocity',c(:,2), ...
+                'correctionTarget',g.desiredTracking,'episodeAnchor',zeros(3,1),'lastIntervalDeltaPV',nan(6,1), ...
+                'quietCount',obj.st.quiet,'quietRequired',obj.opts.quietSamples, ...
+                'physicalModel','NONE_LOCAL_AFFINE','physicalPrevious',d,'interSampleContinuityRequired',false, ...
+                'safetyCertified',false,'phase',cha,'enabled',true,'beforeXd',before,'afterXd',after, ...
+                'referenceMethod',obj.cfg.referenceMethod,'referenceProbe',struct('status','DISABLED','maxErrorByOrder',nan(1,7)), ...
+                'correctionLaw','LOCAL_PV_DIRECTIONAL_STALL_GUIDE', ...
+                'packetMs',packetMs,'eventMs',eventMs,'correctionStepMs',stepMs,'governorMs',governorMs,'stateCopyMs',copyMs, ...
+                'returnGeometryBlocked',g.blocked,'returnAllowed',g.allowed,'geometryMs',g.geometryMs,'directionWeight',g.directionWeight, ...
+                'curveAllowanceM',g.curveAllowance,'detourMs',g.detourMs,'detourWeight',g.detourWeight, ...
+                'detourGuide',g.detourGuide,'detourTangent',g.detourTangent,'desiredTracking',g.desiredTracking, ...
+                'blockingObstacle',g.blockerName,'blockingComponent',g.blockerComponent, ...
+                'stallStart',g.stallStart,'stallDwellSeconds',obj.st.stallCount*H,'stallLatched',obj.st.stallLatched);
+            if strcmp(cha,'f')
+                out.cbfTraj.governorRate=wp.rateState(6);out.cbfTraj.governorCommand=wp.heldRateCommand;
+                out.cbfTraj.governorError=wp.lastPositionError;out.cbfTraj.virtualTime=wp.virtualTime;
             end
-            out=makeOutput(obj,base,before,t,status,deltaPV,prev,fromTime,cha,started);
-            % Save both jets from this exact sample for the next interval.
-            obj.previousReference=struct('before28',out.cbfTraj.before28, ...
-                'after28',out.cbfTraj.after28);
-        end
-        function status=applyInterval(obj,prev,nextComparison)
-            % The pure update is independently testable without live HLC.
-            st=struct('mode',obj.mode,'correction',obj.correction, ...
-                'center',obj.center,'anchor',obj.anchor,'quietCount',obj.quietCount);
-            usePVZ=obj.cfg.cbfId==3;
-            if usePVZ && isfield(obj.cfg.hlc.cbfConfig,'paperTrajectoryPVZ')
-                flag=obj.cfg.hlc.cbfConfig.paperTrajectoryPVZ;
-                assert(isscalar(flag)&&ismember(flag,[0,1]),'CBFTraj:PVZFlag','Invalid paperTrajectoryPVZ');
-                usePVZ=logical(flag);
-            end
-            [st,status,keepComparison]=CBF_TRAJ_CORRECTION_STEP(st,prev,obj.correctionTransition,usePVZ);
-            obj.mode=st.mode;obj.correction=st.correction;obj.center=st.center;
-            obj.anchor=st.anchor;obj.quietCount=st.quietCount;
-            if keepComparison,obj.comparison=nextComparison;else,obj.comparison=[];end
-            if strcmp(obj.mode,'NOMINAL'),obj.resetCorrection();end
-        end
-        function degrade(obj)
-            obj.quietCount=0;obj.comparison=[];
-            if strcmp(obj.mode,'NOMINAL'),return;end
-            % Missing time interval: retain the last valid position; never
-            % extrapolate a stale velocity through an unknown interval.
-            obj.correction(:,2:7)=0;obj.center=obj.correction(:,1);
-            obj.mode='DEGRADED';
-        end
-        function w=rate(obj)
-            % Existing REV20 return pole; not a CARRY tracking filter.
-            w=1.5;
-        end
-        function resetCorrection(obj)
-            obj.mode='NOMINAL';obj.correction=zeros(3,7);obj.center=zeros(3,1);
-            obj.anchor=zeros(3,1);obj.comparison=[];obj.quietCount=0;obj.probeCounter=0;
+            out.cbfTraj.trajectoryOnlyMs=trajectoryOnlyMs; % excludes packet and waypoint governor
+            out.cbfTraj.elapsedMs=1000*toc(total);
         end
     end
 end
-function E=transition(w,dt)
-A=zeros(7);A(1:6,2:7)=eye(6);
-for j=0:6,A(7,j+1)=-nchoosek(7,j)*w^(7-j);end
-E=expm(A*dt);
-end
-function out=makeOutput(obj,base,before,t,status,dpv,prev,fromTime,cha,started)
-out=base;jet=zeros(size(before));after=before;
-probe=struct('status','NOT_SAMPLED','s',NaN,'selected28',[],'direct28',[], ...
-    'baseError28',[],'maxErrorByOrder',nan(1,7),'yawErrorByOrder',nan(1,7));
-if strcmp(cha,'f') && ~strcmp(obj.mode,'NOMINAL')
-    j=CBF_TRAJ_REFERENCE_EVAL(obj.cfg.referenceMethod,0,obj.cfg.dt,before,[]);
-    jet=reshape([obj.correction;zeros(1,7)],28,1);after=j+jet;
-    st=state_copy(base.state);st.xd=after;
-    if isprop(st,'p'),st.p=after(1:3);end
-    if isprop(st,'v'),st.v=after(5:7);end
-    if isprop(st,'q'),st.q=[0;0;after(4)];end
-    out.state=st;
-    % Fixed diagnostic cadence (first active tick and every 20 ticks).
-    if mod(obj.probeCounter,20)==0,probe=referenceProbe(obj,before);end
-    obj.probeCounter=obj.probeCounter+1;
-end
-b28=[];a28=[];d28=[];
-if numel(before)==28,b28=before;a28=after;d28=jet;end
-out.cbfTraj=struct('time',t,'sourceIntervalStart',fromTime,'sourceIntervalEnd',t, ...
-    'sourceStatus',status,'cbfId',obj.cfg.cbfId,'mode',obj.mode, ...
-    'before28',b28,'after28',a28,'delta28',d28, ...
-    'signedCarryPosition',obj.correction(:,1),'signedCarryVelocity',obj.correction(:,2), ...
-    'correctionTarget',obj.center,'episodeAnchor',obj.anchor, ...
-    'lastIntervalDeltaPV',dpv,'quietCount',obj.quietCount, ...
-    'physicalModel','RK4','physicalPrevious',prev, ...
-    'interSampleContinuityRequired',false,'safetyCertified',false, ...
-    'phase',cha,'enabled',true,'beforeXd',before,'afterXd',after, ...
-    'referenceMethod',obj.cfg.referenceMethod,'referenceProbe',probe, ...
-    'correctionRevision',69,'elapsedMs',1000*toc(started));
-if strcmp(cha,'f')
-    wp=obj.cfg.waypointRef;
-    out.cbfTraj.governorRate=wp.rateState(6);
-    out.cbfTraj.governorCommand=wp.heldRateCommand;
-    out.cbfTraj.governorError=wp.lastPositionError;
-    out.cbfTraj.virtualTime=wp.virtualTime;
-end
-end
-function p=referenceProbe(obj,before)
-% Optional diagnostic only. Evaluate the actual generator under its known
-% current held governor command over the next local 25ms interval. Never
-% feed the probe into HLC or use it to claim a future plant trajectory.
-p=struct('status','NOT_EVALUATED','s',NaN,'selected28',[],'direct28',[], ...
-    'baseError28',[],'maxErrorByOrder',nan(1,7),'yawErrorByOrder',nan(1,7));
-try
-    wp=obj.cfg.waypointRef;H=obj.cfg.dt;s=H/2;
-    if wp.adaptiveProgress
-        [~,tau,td]=wp_governor_step(wp.rateState,wp.virtualTime,wp.heldRateCommand,0,wp.filterTime);
-        raw=wp.generator.evaluateWarped(tau,td);
-        evaluator=@(u) warpedAt(wp,u);
-    else
-        tau=max(0,obj.lastFlightTime-wp.t);
-        raw=wp.generator.evaluate(tau);
-        evaluator=@(u) wp.generator.evaluate(tau+u);
-    end
-    off=before-raw(:);
-    % SLOAD shifts only position; constant post-SLOAD offset over local step.
-    if any(abs(off(4:end))>1e-8*(1+abs(before(4:end))))
-        p.status='BASE_JET_MISMATCH';return
-    end
-    off(4:end)=0;fn=@(u) reshape(evaluator(u),28,1)+off;
-    direct=fn(s);selected=CBF_TRAJ_REFERENCE_EVAL(obj.cfg.referenceMethod,s,H,before,fn);
-    j=CBF_TRAJ_LOCAL_CORRECTION_JET(obj.mode,obj.correction,s,obj.rate());
-    add=reshape([j;zeros(1,7)],28,1);
-    p.s=s;p.direct28=direct+add;p.selected28=selected+add;
-    p.baseError28=selected-direct;
-    err=reshape(p.baseError28,4,7);
-    p.maxErrorByOrder=max(abs(err(1:3,:)),[],1);
-    p.yawErrorByOrder=abs(err(4,:));
-    p.status='OK';
-catch ME
-    p.status=['PROBE_FAILED:' ME.identifier];
-end
-end
-function v=warpedAt(wp,s)
-[~,tau,td]=wp_governor_step(wp.rateState,wp.virtualTime,wp.heldRateCommand,s,wp.filterTime);
-v=wp.generator.evaluateWarped(tau,td);
+
+function g=emptyGuide(allowed)
+g=struct('reason','NOMINAL_FAST_PATH','blocked',NaN,'allowed',allowed, ...
+    'directionWeight',NaN,'curveAllowance',NaN,'geometryMs',0,'detourMs',0, ...
+    'detourWeight',0,'detourGuide',zeros(3,1),'detourTangent',zeros(3,1), ...
+    'desiredTracking',nan(3,1),'blockerName','','blockerComponent',NaN,'stallStart',false);
 end

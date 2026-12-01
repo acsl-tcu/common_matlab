@@ -63,47 +63,22 @@ if numel(r.before28)~=28 || numel(r.after28)~=28 || ...
         numel(r.lastIntervalDeltaPV)~=6
     return
 end
-raw=r.before28(:);new=r.after28(:);
 d=r.signedCarryPosition(:);w=r.signedCarryVelocity(:);
-delta=r.lastIntervalDeltaPV(:);
-line=[char(line),sprintf([ ...
-    '\n  TRAJ %s src=%s | SLOADpre=[%+.3f,%+.3f,%+.3f]' ...
-    ' SLOADpost=[%+.3f,%+.3f,%+.3f]' ...
-    ' | carryP=[%+.3g,%+.3g,%+.3g]' ...
-    ' carryV=[%+.3g,%+.3g,%+.3g]' ...
-    ' | prevDeltaP=[%+.3g,%+.3g,%+.3g]' ...
-    ' prevDeltaV=[%+.3g,%+.3g,%+.3g]'], ...
-    char(r.mode),char(r.sourceStatus),raw(1:3),new(1:3),d,w, ...
-    delta(1:3),delta(4:6))];
-if isfield(r,'correctionTarget') && isfield(r,'physicalPrevious')
-    h=r.physicalPrevious;target=r.correctionTarget(:);pv=h.modelOffsetPV(:);
-    line=[line,sprintf([' | referenceMethod=%d gate=%d:%s quiet=%d' ...
-        ' compare=%s valid=%d start=%d trajMs=%.3f' ...
-        ' | candidatePV=[%+.4g,%+.4g,%+.4g] targetOffset=[%+.4g,%+.4g,%+.4g]'], ...
-        r.referenceMethod,h.returnGate,char(h.returnGateReason),r.quietCount, ...
-        char(h.comparisonStatus),h.comparisonValid,h.comparisonStarted,r.elapsedMs, ...
-        pv(1:3),target)];
-    if isfield(r,'correctionRevision') && any(r.correctionRevision==[23,30,38,69])
-        line=[line,sprintf([' | rev=%d modelDV=[%+.6g,%+.6g,%+.6g]' ...
-            ' anchor=[%+.6g,%+.6g,%+.6g] applyMinusCommand=[%+.3g,%+.3g,%+.3g]'], ...
-            r.correctionRevision,pv(4:6),r.episodeAnchor(:),d-target)];
-        if any(r.correctionRevision==[30,38,69]),line=[line,' basis=ORIGINAL'];end
+if isfield(r,'correctionLaw')
+    h=r.physicalPrevious;
+    line=[char(baseLine),sprintf(['\n  TRAJ %s src=%s | gate=%d:%s quiet=%d/%d' ...
+        ' | dP=[%+.3g,%+.3g,%+.3g] dV=[%+.3g,%+.3g,%+.3g]' ...
+        ' | trajMs=%.3f packet=%.3f event=%.3f step=%.3f governor=%.3f copy=%.3f'], ...
+        r.mode,r.sourceStatus,h.returnGate,h.returnGateReason,r.quietCount,r.quietRequired, ...
+        d,w,r.elapsedMs,r.packetMs,r.eventMs,r.correctionStepMs,r.governorMs,r.stateCopyMs)];
+    if isfield(r,'trajectoryOnlyMs')
+        line=[line,sprintf(' | correctionOnly=%.3f geometry=%.3f stallGuide=%.3f',r.trajectoryOnlyMs,r.geometryMs,r.detourMs)];
     end
-    if isfield(r,'governorRate')
-        line=[line,sprintf(' | progressRate=%.6f progressCmd=%.6f progressErr=%.6g virtualTime=%.6f', ...
-            r.governorRate,r.governorCommand,r.governorError,r.virtualTime)];
-    end
-    est=member(agent(1).estimator.result,'state');
-    if isobject(est) && isprop(est,'pL') && isprop(est,'vL')
-        line=[line,sprintf(' | pL=[%+.4g,%+.4g,%+.4g] vL=[%+.4g,%+.4g,%+.4g]',est.pL(:),est.vL(:))];
-    end
-    if all(isfinite(h.comparisonRaw))
-        line=[line,sprintf(' | nominalModelRaw=[%+.4g,%+.4g,%+.4g,%+.4g] replayErr=%g', ...
-            h.comparisonRaw(:),h.replayRawError)];
-    end
+else
+    line=[char(baseLine),sprintf('\n  TRAJ %s src=%s | carryP=[%+.3g,%+.3g,%+.3g] carryV=[%+.3g,%+.3g,%+.3g] trajMs=%.3f', ...
+        r.mode,r.sourceStatus,d,w,r.elapsedMs)];
 end
-if isfield(r,'cbfId') && isnumeric(r.cbfId) && r.cbfId==3 && ...
-        isfield(r,'physicalPrevious') && isstruct(r.physicalPrevious)
+if isfield(r,'physicalPrevious') && isstruct(r.physicalPrevious)
     h=r.physicalPrevious;
     required={'valid','T0','Tdot0','TddotApplied', ...
         'TddotBaseline','TendApplied','TendBaseline'};
@@ -111,7 +86,7 @@ if isfield(r,'cbfId') && isnumeric(r.cbfId) && r.cbfId==3 && ...
         vals=[h.T0,h.Tdot0,h.TddotApplied,h.TddotBaseline, ...
               h.TendApplied,h.TendBaseline];
         if isnumeric(vals) && numel(vals)==6 && all(isfinite(vals))
-            line=[line,sprintf(['\n  TRAJ prev ID3: T0=%+.4f N' ...
+            line=[line,sprintf(['\n  TRAJ prev quadratic hold: T0=%+.4f N' ...
                 ' Tdot0=%+.4f N/s Tddot(CBF/base)=[%+.4f,%+.4f] N/s^2' ...
                 ' Tend(CBF/base)=[%+.4f,%+.4f] N'],vals)];
         end
@@ -204,7 +179,7 @@ pre=nan(n,3);post=pre;loadPos=pre;carryP=pre;carryV=pre;
 modeId=nan(n,1);previousActive=modeId;previousValid=modeId;
 T=nan(n,8);valid=false(n,1);
 modelA=pre;modelB=pre;modelPV=pre;modelV=pre;center=pre;
-gate=nan(n,1);modelValid=gate;comparisonStarted=gate;trajMs=gate;
+gate=nan(n,1);modelValid=gate;comparisonStarted=gate;trajMs=gate;pureMs=gate;timing=nan(n,5);isCommon=false;
 jetNorm=nan(n,7);probeError=jetNorm;
 for k=find(phase=='f').'
     e=sample(A,'reference',k); r=member(e,'cbfTraj');
@@ -238,14 +213,18 @@ for k=find(phase=='f').'
         modelA(k,:)=finite_row(a(8:10),3);modelB(k,:)=finite_row(b(8:10),3);
     end
     if numel(pv)==6,modelPV(k,:)=finite_row(pv(1:3),3);modelV(k,:)=finite_row(pv(4:6),3);end
-    trajMs(k)=finite_row(member(r,'elapsedMs'),1);
+    trajMs(k)=finite_row(member(r,'elapsedMs'),1);pureMs(k)=finite_row(member(r,'trajectoryOnlyMs'),1);
+    if isstruct(r)&&isfield(r,'correctionLaw')
+        isCommon=true; names={'packetMs','eventMs','correctionStepMs','governorMs','stateCopyMs'};
+        for j=1:5,timing(k,j)=finite_row(member(r,names{j}),1);end
+    end
     jj=reshape(after(:)-before(:),4,7);jetNorm(k,:)=vecnorm(jj(1:3,:),2,1);
     probeError(k,:)=finite_row(member(member(r,'referenceProbe'),'maxErrorByOrder'),7);
     previousValid(k)=flag_value(member(h,'valid'));
     if previousValid(k)==1
         previousActive(k)=flag_value(member(h,'active'));
         id=member(r,'cbfId');
-        if isnumeric(id) && isscalar(id) && id==3
+        if isstruct(h)&&isfield(h,'T0')&&isscalar(h.T0)&&isfinite(h.T0)
             names={'T0','Tdot0','TddotApplied','TddotBaseline', ...
                 'TendApplied','TendBaseline','TdotEndApplied','TdotEndBaseline'};
             for j=1:numel(names),T(k,j)=finite_row(member(h,names{j}),1);end
@@ -289,7 +268,7 @@ ylim(ax,[-0.2,3.2]);yticks(ax,[0 1 2 3]);yticklabels(ax,{'NOMINAL','CARRY','RETU
 xlabel(ax,'Time [s]');ylabel(ax,'Target mode');
 ax=nexttile(tl);hold(ax,'on');
 stairs(ax,t,previousActive,'DisplayName','Previous physical correction');
-stairs(ax,t,previousValid,'--','DisplayName','Previous comparison valid');
+stairs(ax,t,previousValid,'--','DisplayName','Previous physical packet valid');
 ylim(ax,[-0.2,1.2]);yticks(ax,[0 1]);grid(ax,'on');xlabel(ax,'Time [s]');
 legend(ax,'Location','best');hold(ax,'off');
 title(tl,'Signed correction by axis (independent scales) / velocity / mode');
@@ -312,7 +291,7 @@ if any(isfinite(T(:,3)) & isfinite(T(:,4)))
     plot(ax,t,T(:,2),':','DisplayName','Tdot0');
     ylabel(ax,'Tdot [N/s]');xlabel(ax,'Time [s]');grid(ax,'on');
     legend(ax,'Location','best');hold(ax,'off');
-    title(tl,'ID3 thrust extension: previous actuation interval');
+    title(tl,'Quadratic thrust: previous actuation interval');
 end
 
 % Target-only projections use auto scales to reveal small corrections.
@@ -335,7 +314,8 @@ xlabel(ax,'Time [s]');ylabel(ax,'Load position error [m]');grid(ax,'on');
 legend(ax,'Location','best');hold(ax,'off');
 title(tl,'Target trajectory geometry and load tracking error');
 
-% Original-reference model comparison; not a measured causal effect.
+% Original-reference model comparison; legacy logs only.
+if ~isCommon
 fig=figure(figNum+4);clf(fig);tl=tiledlayout(fig,3,2,'TileSpacing','compact');
 for j=1:3
     ax=nexttile(tl);hold(ax,'on');
@@ -354,15 +334,23 @@ for j=1:3
     hold(ax,'off');
 end
 xlabel(ax,'Time [s]');title(tl,'Original-reference comparison vs target offset (CARRY: direct)');
+else
+fig=figure(figNum+4);clf(fig);tl=tiledlayout(fig,2,1,'TileSpacing','compact');
+ax=nexttile(tl);plot(ax,t,timing(f,:));legend(ax,{'Packet','Event','Correction','Governor','State copy'});grid(ax,'on');ylabel(ax,'ms');
+ax=nexttile(tl);plot(ax,t,trajMs(f),'DisplayName','Including packet');hold(ax,'on');plot(ax,t,pureMs(f),'DisplayName','Correction only');legend(ax,'Location','best');grid(ax,'on');ylabel(ax,'Trajectory [ms]');xlabel(ax,'Time [s]');hold(ax,'off');
+end
 fig=figure(figNum+5);clf(fig);tl=tiledlayout(fig,4,1,'TileSpacing','compact');
 ax=nexttile(tl);hold(ax,'on');
 stairs(ax,t,gate(f),'DisplayName','Return gate');
-stairs(ax,t,modelValid(f),'--','DisplayName','Comparison valid');
-stairs(ax,t,comparisonStarted(f),':','DisplayName','Comparison started');
+if isCommon
+    stairs(ax,t,previousValid,'--','DisplayName','Packet valid');stairs(ax,t,previousActive,':','DisplayName','Physical intervention');
+else
+    stairs(ax,t,modelValid(f),'--','DisplayName','Comparison valid');stairs(ax,t,comparisonStarted(f),':','DisplayName','Comparison started');
+end
 legend(ax,'Location','best');ylim(ax,[-.2,1.2]);grid(ax,'on');hold(ax,'off');
 ax=nexttile(tl);plot(ax,t,jetNorm(f,3:5));legend(ax,{'order 2','order 3','order 4'});grid(ax,'on');ylabel(ax,'Correction norm (m/s^j)');
 ax=nexttile(tl);plot(ax,t,jetNorm(f,6:7));hold(ax,'on');
-plot(ax,t,probeError(f,7),'--');legend(ax,{'order 5','order 6','Probe order 6 error'});grid(ax,'on');ylabel(ax,'m/s^j (XYZ only)');hold(ax,'off');
+if isCommon,legend(ax,{'order 5','order 6'});else,plot(ax,t,probeError(f,7),'--');legend(ax,{'order 5','order 6','Probe order 6 error'});end;grid(ax,'on');ylabel(ax,'m/s^j (XYZ only)');hold(ax,'off');
 ax=nexttile(tl);plot(ax,t,trajMs(f));yline(ax,25,'--','25 ms whole-cycle budget');grid(ax,'on');ylabel(ax,'Trajectory [ms]');xlabel(ax,'Time [s]');
 title(tl,'Return gate, higher-order corrections and trajectory calculation time');
 end

@@ -16,6 +16,7 @@ classdef WAYPOINT_REFERENCE < handle
         result
         t = []
         cha = 's'
+        deferProgressCommand = false % owned by attached common correction
         adaptiveProgress = true
         slowdownStart = 0.30
         slowdownFull = 0.90
@@ -92,23 +93,11 @@ classdef WAYPOINT_REFERENCE < handle
                         obj.rateState,obj.virtualTime,obj.heldRateCommand,dt,obj.filterTime);
                     obj.lastFlightTime=time.t;
                     xd=obj.generator.evaluateWarped(obj.virtualTime,tauDer);
-                    % Compare on SAME coordinates as SUSPENDED_LOAD_REF_ADJUST:
-                    % Flight desired load height = raw waypoint height - cableL.
-                    rawTargetLoad=xd(1:3);
-                    L=obj.self.parameter.cableL;
-                    rawTargetLoad(3)=rawTargetLoad(3)-L;
-                    e=obj.load_error(rawTargetLoad);
-                    obj.lastPositionError=e;
-                    if isfinite(e)
-                        u=max(0,min(1,(e-obj.slowdownStart)/ ...
-                            (obj.slowdownFull-obj.slowdownStart)));
-                        % Smoothstep blend avoids abrupt command changes.
-                        u=u*u*(3-2*u);
-                        obj.heldRateCommand=1-(1-obj.minScale)*u;
-                    else
-                        obj.heldRateCommand=1; % estimation unavailable
+                    % Only the next held command is deferred, never the elapsed filter.
+                    if ~obj.deferProgressCommand
+                        rawTargetLoad=xd(1:3);rawTargetLoad(3)=rawTargetLoad(3)-obj.self.parameter.cableL;
+                        obj.completeProgressCommand(rawTargetLoad,false);
                     end
-                    obj.lastProgressScale=obj.heldRateCommand;
                 else
                     tau=max(0,time.t-obj.t);
                     xd=obj.generator.evaluate(tau);
@@ -123,6 +112,20 @@ classdef WAYPOINT_REFERENCE < handle
             obj.result.state.v=xd(5:7);
             obj.result.state.q=[0;0;xd(4)];
             result=obj.result;
+        end
+
+        function completeProgressCommand(obj,pLoadTarget,corrected)
+            if ~obj.adaptiveProgress,return;end
+            if corrected
+                e=0;cmd=1;
+            else
+                e=obj.load_error(pLoadTarget);
+                if isfinite(e)
+                    u=max(0,min(1,(e-obj.slowdownStart)/(obj.slowdownFull-obj.slowdownStart)));
+                    u=u*u*(3-2*u);cmd=1-(1-obj.minScale)*u;
+                else,cmd=1;end
+            end
+            obj.lastPositionError=e;obj.heldRateCommand=cmd;obj.lastProgressScale=cmd;
         end
 
         function e=load_error(obj,pLoadTarget)

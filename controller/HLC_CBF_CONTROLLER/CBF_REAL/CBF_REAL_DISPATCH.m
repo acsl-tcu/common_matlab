@@ -7,23 +7,12 @@ validateattributes(uNom,{'numeric'}, ...
 if abs(double(dt)-cfg.dt)>1e-12
     error('CBFReal:DtMismatch','HLC dt and CBF init dt differ.');
 end
-switch cfg.cbfId
-    case 0
-        u=min(max(uNom(:),[0;-1;-1;-1]),[20;1;1;1]);
-        info=struct('success',true,'status','CBF_OFF','cbfId',0, ...
-            'nominal',uNom(:),'modified',any(u~=uNom(:)),'elapsedMs',0);
-    case 1
-        % 機体・紐・吊り荷の近似とCBF設定はこの1ファイルが所有する。
-        [u,info]=CBF_REAL_SCHEME_01_JOINT_ZOH( ...
-            agent,cfg,x,uNom,P,dt,varargin{:});
-    case 2
-        [u,info]=CBF_REAL_SCHEME_02_XY( ...
-            agent,cfg,x,uNom,P,dt,varargin{:});
-    case 3
-        [u,info]=CBF_REAL_SCHEME_03_PAPER_EXTENSION( ...
-            agent,cfg,x,uNom,P,dt,varargin{:});
-    otherwise
-        error('CBFReal:UnknownCBF','Unknown cbfId=%d.',cfg.cbfId);
+if cfg.cbfId==0
+    u=min(max(uNom(:),[0;-1;-1;-1]),[20;1;1;1]);
+    info=struct('success',true,'status','CBF_OFF','cbfId',0, ...
+        'nominal',uNom(:),'modified',any(u~=uNom(:)),'elapsedMs',0);
+else
+    [u,info]=feval(cfg.executeFcn,agent,cfg,x,uNom,P,dt,varargin{:});
 end
 % Every returned candidate (certified or not) must obey physical limits.
 % This guard is scheme-agnostic; mode 00 clips at dispatch, others handle
