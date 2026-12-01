@@ -90,7 +90,8 @@ switch cbfId
         cfg.paperThrustBounds=[0;20];
         % REV60: no fixed dT/ddT caps. Kernel uses current T,q,H and bounds.
         cfg.paperTorqueBounds=[-1,1;-1,1;-1,1]; % existing physical limits
-        cfg.paperControlScale=[100;1;1]; % objective weights ONLY, not bounds
+        % cfg.paperControlScale=[100;1;1]; % objective weights ONLY, not bounds
+        cfg.paperControlScale = [100; 0.42725; 0.57001];
         cfg.paperPlaneMethod='CENTER'; % CENTER / SHAPE / PW / SELECTIVE / FIXED_SHAPE
         cfg.paperDroneSphereEnabled=false;
         cfg.paperLoadSphereEnabled=false; % master switch: original/offset payload sphere + ground
