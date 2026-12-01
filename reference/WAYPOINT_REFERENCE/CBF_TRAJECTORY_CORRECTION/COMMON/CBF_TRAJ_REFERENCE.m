@@ -14,21 +14,15 @@ classdef CBF_TRAJ_REFERENCE < handle
     end
     methods
         function obj=CBF_TRAJ_REFERENCE(agent,cfg)
-            req={'dt','cbfId','referenceMethod','waypointRef','hlc'};
+            req={'dt','referenceMethod','waypointRef','hlc'};
             assert(isstruct(cfg)&&all(isfield(cfg,req)),'CBFTraj:Configuration','Missing trajectory configuration');
             validateattributes(cfg.dt,{'numeric'},{'scalar','real','finite','positive'});
-            assert(cfg.hlc.cbfConfig.cbfId==cfg.cbfId&&abs(cfg.hlc.param.dt-cfg.dt)<1e-10,'CBFTraj:Configuration','HLC ID/dt mismatch');
+            if isfield(cfg,'cbfId'),assert(cfg.cbfId==cfg.hlc.cbfConfig.cbfId,'CBFTraj:Configuration','HLC ID mismatch');end
+            cfg.cbfId=cfg.hlc.cbfConfig.cbfId; % logging only; derive from selected controller
+            assert(abs(cfg.hlc.param.dt-cfg.dt)<1e-10,'CBFTraj:Configuration','HLC dt mismatch');
             obj.self=agent;obj.cfg=cfg;pc=cfg.hlc.cbfConfig;
-            % Compatibility only at initialization. Future schemes register
-            % their physical hold kind or their own packet adapter in INIT.
-            if ~isfield(pc,'inputProfileKind')
-                switch pc.cbfId
-                    case {0,1,2},pc.inputProfileKind='ZOH';
-                    case 3,pc.inputProfileKind='QUADRATIC_THRUST';
-                    otherwise,error('CBFTraj:HoldKind','Register the physical input profile in scheme INIT.');
-                end
-            end
-            if ~isfield(pc,'cbfEnabled'),pc.cbfEnabled=pc.cbfId~=0;end
+            assert(all(isfield(pc,{'inputProfileKind','cbfEnabled'})), ...
+                'CBFTraj:HoldKind','Register the physical input contract in scheme INIT.');
             obj.profileCfg=pc;
             if isfield(pc,'trajectoryPacketFcn')&&~isempty(pc.trajectoryPacketFcn)
                 obj.packetFcn=pc.trajectoryPacketFcn;
@@ -59,6 +53,10 @@ classdef CBF_TRAJ_REFERENCE < handle
         end
         function out=do(obj,varargin)
             total=tic;time=varargin{1};cha=char(varargin{2});t=double(time.t);H=obj.cfg.dt;
+            % Finalize the prior physically applied interval before reading its
+            % controller packet. No-op for stateless methods; not part of the
+            % trajectory-only timing or REV162 velocity field.
+            syncStart=tic;obj.cfg.hlc.confirmApplication();applicationSyncMs=1000*toc(syncStart);
             base=obj.self.reference.result;before=double(base.state.xd(:));out=base;after=before;
             d=CBF_TRAJ_PHYSICAL_DIAG('FIRST_FLIGHT_CYCLE');d.returnGateReason=d.status;
             packetMs=0;eventMs=0;stepMs=0;copyMs=0;governorMs=0;fromTime=NaN;
@@ -131,6 +129,7 @@ classdef CBF_TRAJ_REFERENCE < handle
                 out.cbfTraj.governorRate=wp.rateState(6);out.cbfTraj.governorCommand=wp.heldRateCommand;
                 out.cbfTraj.governorError=wp.lastPositionError;out.cbfTraj.virtualTime=wp.virtualTime;
             end
+            out.cbfTraj.applicationSyncMs=applicationSyncMs;
             out.cbfTraj.trajectoryOnlyMs=trajectoryOnlyMs; % excludes packet and waypoint governor
             out.cbfTraj.elapsedMs=1000*toc(total);
         end

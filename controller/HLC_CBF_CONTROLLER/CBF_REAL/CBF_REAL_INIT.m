@@ -19,7 +19,7 @@ validateattributes(hlcParam.dt,{'numeric'}, ...
     {'scalar','real','finite','positive'});
 
 cfg=struct('cbfId',double(cbfId),'dt',double(hlcParam.dt), ...
-    'failurePolicy','stop'); % Generic HLC policy; each scheme may configure it
+    'failurePolicy','stop','lifecycleFcn',[],'sourceTemplateGenerated',false,'requiredSource',{{}},'executeInSource',false); % Generic HLC policy; each scheme may configure it
 if cbfId==0
     cfg.name='OFF_NOMINAL_HLC';
     cfg.inputProfileKind='ZOH';cfg.cbfEnabled=false;cfg.executeFcn='';
@@ -66,17 +66,25 @@ commonDir=fullfile(generatorRoot,'COMMON');generatedDir=fullfile(sourceDir,'GENE
 assert(isfolder(sourceDir)&&isfolder(generatedDir),'CBFReal:NotGenerated','Missing scheme or GENERATED folder: %s',sourceDir);
 addpath(cbfDir,schemeDir,sourceDir,commonDir,generatedDir,'-begin');
 check_file(initName,sourceDir);cfg=feval(initName,cfg);
-[~,fn]=fileparts(cfg.schemeFile);check_file(fn,schemeDir);cfg.executeFcn=str2func(fn);
+[~,fn]=fileparts(cfg.schemeFile);
+executeDir=schemeDir;if cfg.executeInSource,executeDir=sourceDir;end
+check_file(fn,executeDir);cfg.executeFcn=str2func(fn);
 for k=1:numel(cfg.requiredGenerated)
     [~,fn]=fileparts(cfg.requiredGenerated{k});check_file(fn,generatedDir);
     % ID3 uses source-template generation. Detect old generated copies at INIT only.
-    if strcmp(cfg.inputProfileKind,'QUADRATIC_THRUST')
+    if cfg.sourceTemplateGenerated
         source=fullfile(sourceDir,[fn '_SOURCE.m']);assert(isfile(source),'CBFReal:MissingSource','%s',source);
         expected=strrep(fileread(source),[fn '_SOURCE'],fn);actual=fileread(fullfile(generatedDir,[fn '.m']));
         assert(strcmp(strrep(expected,char(13),''),strrep(actual,char(13),'')),'CBFReal:GeneratedMismatch','Run matching generate for %s',fn);
     end
 end
-if strcmp(cfg.inputProfileKind,'QUADRATIC_THRUST'),check_file('CBF_REAL_D2T_INPUT_KERNEL',sourceDir);end
+for k=1:numel(cfg.requiredSource)
+    [~,fn]=fileparts(cfg.requiredSource{k});check_file(fn,sourceDir);
+end
+if ~isempty(cfg.lifecycleFcn)
+    assert(isa(cfg.lifecycleFcn,'function_handle'),'CBFReal:LifecycleRegistration');
+    check_file(func2str(cfg.lifecycleFcn),sourceDir);
+end
 cfg.generatorRoot=generatorRoot;cfg.cbfEnabled=true;
 fprintf('[CBF REAL INIT] id=%d %s / dt=%.6g s\n',cfg.cbfId,cfg.name,cfg.dt);
 end

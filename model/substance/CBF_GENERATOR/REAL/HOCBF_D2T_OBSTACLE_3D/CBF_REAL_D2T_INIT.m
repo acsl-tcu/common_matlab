@@ -44,6 +44,9 @@ function cfg=CBF_REAL_D2T_INIT(cfg)
         % Research-only legacy continuation policy; not a safety certificate.
         cfg.failurePolicy='continueBounded';
         cfg.inputProfileKind='QUADRATIC_THRUST';
+        cfg.lifecycleFcn=@CBF_REAL_D2T_LIFECYCLE;
+        cfg.sourceTemplateGenerated=true;
+        cfg.requiredSource={'CBF_REAL_D2T_INPUT_KERNEL.m','CBF_REAL_D2T_LIFECYCLE.m'};
 
 
 

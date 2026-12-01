@@ -7,6 +7,11 @@ packet=struct('valid',false,'nominal',zeros(4,3),'applied',zeros(4,3), ...
 lo=[0;-1;-1;-1];hi=[20;1;1;1]; % existing applied physical box; not a new constraint
 if ~isfield(cfg,'inputProfileKind'),packet.status='UNKNOWN_HOLD_KIND';return;end
 if ~isstruct(cr)||~all(isfield(cr,{'tmp','input','cbf'}))||~isstruct(cr.cbf),return;end
+% A stateful method publishes completion only after the plant state update.
+% Offline fixtures / stateless legacy ZOH have no such field.
+if isfield(cr,'physicalApplicationCommitted')&&~isequal(cr.physicalApplicationCommitted,true)
+    packet.status='INPUT_INTERVAL_NOT_APPLIED';return
+end
 raw=double(cr.tmp(:));u=double(cr.input(:));c=cr.cbf;
 if numel(raw)~=4||numel(u)~=4||~isreal([raw;u])||any(~isfinite([raw;u]))|| ...
         any(u<lo-1e-8|u>hi+1e-8),return;end

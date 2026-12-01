@@ -7,6 +7,10 @@ properties
 end
 properties (SetAccess = private)
     cbfConfig
+    pendingApplication = []
+    lastAppliedInput = []
+    applicationSerial = 0
+    lastConfirmedApplicationId = 0
 end
 
 methods
@@ -21,14 +25,17 @@ methods
     
         obj.cbfConfig = CBF_REAL_INIT(cbfId, param);
         obj.result = struct();
-        if obj.cbfConfig.cbfId==3
-            % Input-side adapter only. MODEL_CLASS.m is NOT modified.
-            % ode15s sees true T(s), while the held control is ddot(T).
-            CBF_REAL_PAPER_INPUT_ADAPTER('install',self);
+        if ~isempty(obj.cbfConfig.lifecycleFcn)
+            % Only methods with an application lifecycle install instance hooks.
+            % Keep the original MODEL_CLASS, plant RHS, and original solver.
+            CBF_REAL_SIM_INPUT_ADAPTER(self, ...
+                @(action,varargin)obj.application(action,varargin{:}));
         end
     end
 
     function result = do(obj, varargin)
+        obj.confirmApplication(); % also works when trajectory correction is disabled
+        obj.pendingApplication=[]; % unexecuted candidates may be replaced
         Param = obj.param; % param (optional) : 構造体：ゲインF1-F4
         model = obj.self.estimator.result; % 推定した状態
         ref = obj.self.reference.result; % 目標値
@@ -89,51 +96,27 @@ methods
         %disp("time: "+ num2str(t,2)+" z position of drone:
         %"+num2str(model.state.p(3),3)+" estimated load mass:
         %"+num2str(P(6),4)+" dst:(x,y) "+num2str(P(end-1:end),4))
-        % PAPER ID3 is activated only for the flight ('f') phase.
-        % During takeoff/landing keep original HLC + physical box exactly:
-        % obstacle CBF is not called and there is no fictitious thrust rate.
-        if obj.cbfConfig.cbfId==3 && ~strcmp(char(obj.self.cha),'f')
-            loBase=[0;-1;-1;-1]; hiBase=[20;1;1;1];
-            applied=min(max(double(tmp(:)),loBase),hiBase);
-            obj.cbfConfig.paperThrustState=struct( ...
-                'initialized',false,'T',NaN,'q',NaN);
-            obj.result.cbf=struct('cbfId',3,'success',true, ...
-                'status','PAPER_BYPASS_NON_FLIGHT', ...
-                'nominal',double(tmp(:)),'nominalRaw',double(tmp(:)), ...
-                'input',applied,'modified',any(applied~=tmp(:)), ...
-                'nominalFeasible',all(tmp(:)>=loBase & tmp(:)<=hiBase), ...
-                'observedParts',0,'elapsedMs',0,'maxViolation',0, ...
-                'stageValues',[],'barrierResiduals',[], ...
-                'paperHold',[],'paperStateCommitted',false, ...
-                'sampledDataObstacleCertified',false);
-            obj.result.input=applied;
-            obj.result.xd=xd;
-            obj.result.x=x;
-            result=obj.result;
-            return;
-        end
-        % At first flight cycle, seed T from the actual previously applied
-        % held thrust (last takeoff sample). q=0 is an explicit hybrid
-        % initialization; we never fabricate q from the current HLC raw T.
-        if obj.cbfConfig.cbfId==3 && ...
-                ~obj.cbfConfig.paperThrustState.initialized
-            if ~isfield(obj.result,'input') || ...
-                    ~isnumeric(obj.result.input) || ...
-                    numel(obj.result.input)~=4 || ...
-                    any(~isfinite(obj.result.input(:)))
-                error('CBFPaper:MissingTakeoffHandoff', ...
-                    'Cannot initialize paper thrust: last applied HLC input missing.');
+        % Prepare a local working configuration. Never advance the committed
+        % extension state just because a candidate has been evaluated.
+        cfg=obj.cbfConfig; phase=char(obj.self.cha);
+        if ~isempty(cfg.lifecycleFcn)
+            % SimExp's pre-start pass iterates a/t/f/l but passes fCha='0'
+            % to do() and skips the plant. It is not a physical flight step.
+            % Never initialize a method-owned flight state from preview input.
+            if numel(varargin)>=2 && strcmp(char(varargin{2}),'0')
+                phase='0';
             end
-            lastThrust=double(obj.result.input(1));
-            if lastThrust<0 || lastThrust>20
-                error('CBFPaper:InvalidTakeoffHandoff', ...
-                    'Last applied HLC thrust outside [0,20] N.');
+            [cfg,newResult,bypass]=cfg.lifecycleFcn('prepare',cfg,obj.result,tmp,x,xd,phase,obj.lastAppliedInput);
+            obj.result=newResult;
+            assert(~strcmp(phase,'0')||bypass,'CBFReal:PreviewContract', ...
+                'A stateful method must bypass flight optimization during GUI preview.');
+            if bypass
+                obj.stageApplication(cfg,phase);
+                result=obj.result;return
             end
-            obj.cbfConfig.paperThrustState=struct( ...
-                'initialized',true,'T',lastThrust,'q',0);
         end
         cbfOut = CBF_REAL_DISPATCH( ...
-            obj.self, obj.cbfConfig, ...
+            obj.self, cfg, ...
             x, tmp, P, Param.dt, varargin{:});
         
         % CBF診断情報をLOGGERへ渡す
@@ -146,35 +129,10 @@ methods
         if isfield(obj.cbfConfig,'failurePolicy')
             policy = char(obj.cbfConfig.failurePolicy);
         end
-        % ID3 research simulation must CONTINUE on an infeasible CBF.
-        % This deliberately overrides older ID3 configs with policy='stop'.
-        % An uncertified fallback is NOT a safety certificate.
-        if obj.cbfConfig.cbfId==3
-            policy = 'continueBounded';
-        end
-
         candidate = cbfOut.input;
-        if obj.cbfConfig.cbfId==3 && ~cbfOut.success
-            % Unlike physical-thrust ZOH, paper-style ID3 MUST carry a
-            % coherent [T,q] and ddot(T)-hold through an unsuccessful QP.
-            % The local actuator-only backup uses the same scalar bounds
-            % and viability functions as the paper ID3 scheme. No CBF
-            % constraint is claimed satisfied by this continuation.
-            [candidate,fb] = CBF_REAL_SCHEME_03_PAPER_EXTENSION( ...
-                'fallback',obj.cbfConfig,tmp,Param.dt);
-            obj.result.cbf.paperHold = fb.paperHold;
-            obj.result.cbf.paperNu = fb.paperNu;
-            obj.result.cbf.paperThrust0 = fb.paperThrust0;
-            obj.result.cbf.paperRate0 = fb.paperRate0;
-            obj.result.cbf.paperThrustEnd = fb.paperThrustEnd;
-            obj.result.cbf.paperRateEnd = fb.paperRateEnd;
-            obj.result.cbf.paperStateCommitted = false;
-            obj.result.cbf.paperActuatorFallbackStatus = fb.status;
-            obj.result.cbf.paperActuatorFallbackRateReset = fb.rateReset;
-            obj.result.cbf.paperActuatorFallbackRateResetReason = fb.rateResetReason;
-            obj.result.cbf.paperUncertifiedFailureStatus = cbfOut.info.status;
-            obj.result.cbf.input = candidate;
-            obj.result.cbf.modified = any(abs(candidate(:)-tmp(:))>1e-9);
+        if ~cbfOut.success && strcmp(policy,'continueBounded') && ~isempty(cfg.lifecycleFcn)
+            [candidate,info]=cfg.lifecycleFcn('fallback',cfg,candidate,obj.result.cbf,tmp,Param.dt,cbfOut);
+            obj.result.cbf=info;
         end
 
         low  = [0;-1;-1;-1];
@@ -237,37 +195,101 @@ methods
         
         % 最終物理入力
         obj.result.input = applied;
-        % ID3 ONLY, SIMULATION: the held control is nuT, NOT physical T.
-        % MODEl_CLASS.do will use paperHold to integrate a quadratic thrust
-        % profile. Advance extended state only when plant is advanced.
-        if obj.cbfConfig.cbfId==3
-            if ~isfield(obj.result.cbf,'paperHold') || ...
-                    isempty(obj.result.cbf.paperHold) || ...
-                    ~obj.result.cbf.paperHold.active
-                error('CBFPaper:MissingHold', ...
-                    'ID3 output has no valid paper-style thrust hold.');
-            end
-            hh=obj.result.cbf.paperHold;
-            if abs(applied(1)-hh.T0)>1e-9
-                error('CBFPaper:ThrustClipChanged', ...
-                    'The post-CBF clipping changed initial thrust state.');
-            end
-            % In arming/stop/quit MODEL_CLASS does not advance the plant.
-            % Do not advance [T,qT] in such a phase either.
-            phase=char(obj.self.cha);
-            if strcmp(phase,'f')
-                obj.cbfConfig.paperThrustState=struct( ...
-                    'initialized',true,'T',hh.Tend,'q',hh.qEnd);
-                obj.result.cbf.paperStateCommitted=true;
-            else
-                obj.result.cbf.paperStateCommitted=false;
-            end
-        end
+        obj.stageApplication(cfg,phase);
         % obj.result.input = [0.0,0,0,(0.5236+0.04)*9.81]';%
         obj.result.xd = xd;
         obj.result.x = x;
         result = obj.result;
 
+    end
+
+    function stageApplication(obj,cfg,phase)
+        % Publish the actual physical hold, not the optimization coordinates.
+        u=obj.result.input;
+        if isempty(cfg.lifecycleFcn)
+            profile=CBF_REAL_INPUT_PROFILE('zoh',u,cfg.dt);
+        else
+            [profile,info]=cfg.lifecycleFcn('profile',cfg,obj.result.cbf,u,phase);
+            obj.result.cbf=info;
+        end
+        obj.result.inputProfile=profile;
+        if ~isempty(cfg.lifecycleFcn)
+            obj.result.physicalApplicationCommitted=false;
+            obj.result.physicalIntervalIntegrated=false;
+            obj.result.physicalProjectionCompleted=false;
+            obj.result.lastConfirmedApplicationId=obj.lastConfirmedApplicationId;
+            if strcmp(phase,'0')
+                % GUI preview publishes a diagnostic input only. No candidate,
+                % application serial, or previously applied input is advanced.
+                obj.result.applicationId=0;
+                obj.pendingApplication=[];
+                return
+            end
+            % A serial identifies one candidate; only the plant may consume it.
+            obj.applicationSerial=obj.applicationSerial+1;
+            obj.result.applicationId=obj.applicationSerial;
+            obj.pendingApplication=struct('id',obj.applicationSerial,'phase',phase, ...
+                'cfg',cfg,'profile',profile,'input',u,'info',obj.result.cbf, ...
+                'integrated',false,'projected',false,'endpoint',[],'expectedState',[]);
+        end
+    end
+
+    function confirmApplication(obj)
+        % Called before the previous input is consumed by reference or HLC.
+        % MODEL_CLASS is untouched and offers no post-do callback. Verify the
+        % successful integration AND projection against its stored plant state.
+        p=obj.pendingApplication;
+        if isempty(p)||~p.integrated,return;end
+        assert(p.projected,'CBFReal:ProjectionNotCompleted', ...
+            'Previous ODE completed but the original projection did not.');
+        cr=obj.self.controller.result;
+        obj.validateApplication(p,cr,p.phase,p.profile.dt,p.input);
+        x=obj.self.plant.state.get();
+        assert(isequal(double(x(:)),double(p.expectedState(:))), ...
+            'CBFReal:StateNotApplied','Previous projected endpoint was not stored in the original plant.');
+        obj.pendingApplication=[]; % consume once, before method-owned commit
+        [nextCfg,info,lastU]=p.cfg.lifecycleFcn('commit',p.cfg,p.info,p.profile,p.phase,obj.self.plant.state);
+        obj.cbfConfig=nextCfg;obj.lastAppliedInput=lastU;
+        obj.lastConfirmedApplicationId=p.id;
+        obj.result.cbf=info;obj.result.physicalApplicationCommitted=true;
+        obj.result.lastConfirmedApplicationId=p.id;
+        cr.cbf=info;cr.physicalApplicationCommitted=true;cr.lastConfirmedApplicationId=p.id;
+        obj.self.controller.result=cr;
+    end
+
+    function out=application(obj,action,phase,dt,u,varargin)
+        % Called only by the instance solver/projection adapter; no scheme IDs.
+        p=obj.pendingApplication;cr=obj.self.controller.result;
+        obj.validateApplication(p,cr,phase,dt,u);out=[];
+        switch char(action)
+            case 'begin'
+                assert(~p.integrated,'CBFReal:ApplicationMismatch','Candidate was already integrated.');
+                out=p.cfg.lifecycleFcn('evaluator',p.cfg,p.profile);
+            case 'integrated'
+                assert(~p.integrated,'CBFReal:ApplicationMismatch','Candidate was already integrated.');
+                p.integrated=true;p.endpoint=varargin{1}(:);obj.pendingApplication=p;
+                obj.result.physicalIntervalIntegrated=true;cr.physicalIntervalIntegrated=true;
+                obj.self.controller.result=cr;
+            case 'projected'
+                assert(p.integrated&&~p.projected&&isequal(double(varargin{1}(:)),double(p.endpoint(:))), ...
+                    'CBFReal:ProjectionMismatch','Projection does not match the integrated endpoint.');
+                y=varargin{2}(:);
+                assert(numel(y)==numel(p.endpoint)&&isreal(y)&&all(isfinite(y)), ...
+                    'CBFReal:ProjectionInvalid','Invalid projected plant state.');
+                p.projected=true;p.expectedState=y;obj.pendingApplication=p;
+                obj.result.physicalProjectionCompleted=true;cr.physicalProjectionCompleted=true;
+                obj.self.controller.result=cr;
+            otherwise,error('CBFReal:ApplicationAction','Unknown application action');
+        end
+    end
+
+    function validateApplication(~,p,cr,phase,dt,u)
+        assert(~isempty(p)&&isstruct(cr)&&isfield(cr,'applicationId')&& ...
+            cr.applicationId==p.id&&isfield(cr,'inputProfile')&& ...
+            isequaln(cr.inputProfile,p.profile)&&strcmp(p.phase,char(phase))&& ...
+            abs(dt-p.profile.dt)<=1e-10&&isequal(double(u(:)),double(p.input(:)))&& ...
+            isfield(cr,'input')&&isequal(double(cr.input(:)),double(p.input(:))), ...
+            'CBFReal:ApplicationMismatch','Missing, stale or already consumed input candidate.');
     end
 
     function show(obj)
