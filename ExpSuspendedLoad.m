@@ -30,7 +30,7 @@ agent.parameter = DRONE_PARAM_SUSPENDED_LOAD("DIATONE");
 agent.parameter.set("mass", 0.762); %
 agent.parameter.set("cableL", 0.99); %1.037 0.992,0.647,p0.613,0.460,0.956 長門0.97 武蔵0.55
 % agent.parameter.set("cableL",1.047);%0.992,0.647,p0.613,0.460,0.956
-agent.parameter.set("loadmass", 0.094); %0.0968); %0.968 %0.14棒入り
+agent.parameter.set("loadmass", 0.146); %0.0968); %0.968 %0.14棒入り
 % agent.parameter.set("loadmass",0.6);%0.0968);%0.968 フィラトケース0.239
 agent.parameter.set("jx", 0.06); %0.0968); %0.968
 agent.parameter.set("jy", 0.06); %0.0968); %0.968
@@ -53,12 +53,12 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF_SuspendedLoad
 agent.estimator.set_function_class("loadstate", SUSPENDED_LOAD_STATE_MANAGER(agent,"td",10));
 
 L = agent.parameter.cableL;
-agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",10,"center",[0;0;1.5],"radius",[0.0,0.0,0]},6})); % hovering at(0,0,0)0
+agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",15,"center",[0;0;1.1],"radius",[0.5,0.5,0]},6})); % hovering at(0,0,0)0
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",25,"center",[0;0;1],"radius",[0.5,0.5,0.5]},6})); % saddle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_triangle",{"freq",15,"center",[0;0;1.5],"radius",[1,1,0]},6})); % triangle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_p2p_back_and_forth",{"p0",[-0.5;0;1.5], "p1",[1;0;1.5], "t_go",5.0, "t_hold",5.0, "t_back",5.0},6})); %P2P
 agent.reference.set_function_class("sload", SUSPENDED_LOAD_REF_ADJUST(agent));
-agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",1.5,"te",5));
+agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",1.1,"te",5));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"zd",agent.estimator.result.state.p(3)-L,"te",10)); % zd = -Lとするのがミソ
 
 agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
@@ -79,7 +79,7 @@ function post(app)
 tmp = app.logger.data(1,"sensor.result.output","");
 
 custom = tmp(:,7:9);
-phase = "tf";
+phase = "tfl";
 FS = 18; %FontSize
 LW = 2;%LineWidth
 
@@ -87,7 +87,7 @@ LW = 2;%LineWidth
 % app.logger.plot({{1, "p", "er"},{1, "estimator.result.state.pL", "e"}},"ax",app.UIAxes,"phase","tfl");
 app.logger.plot({{1, "p", "r"},{1, "estimator.result.state.pL", "e"}},"ax",app.UIAxes,"phase",phase, "Fontsize",FS, "Linewidth",LW);
 % 位置 1
-app.logger.plot({1, "p", "er"},"phase",phase ,  "Fontsize",FS, "Linewidth",LW, "fig_num",11); % 位置: p_x,p_y,p_z
+app.logger.plot({1, "p", "e"},"phase",phase ,  "Fontsize",FS, "Linewidth",LW, "fig_num",11); % 位置: p_x,p_y,p_z
 app.logger.plot({1, "q", "e"}, "phase","tfl", "Fontsize",FS, "Linewidth",LW, "fig_num",12); % 角度: θ_roll, θ_pitch, θ_yaw
 % app.logger.plot1({1, "p1-p2", "er"},"phase",phase, "Fontsize",FS, "Linewidth",LW, "fig_num",13);
 % app.logger.plot({{1, "reference.result.state.xd1:3", ""},{1,"reference.result.state.xd5:7",""}},"phase",phase, "Fontsize",FS, "Linewidth",LW,"fig_num",14);
@@ -102,11 +102,11 @@ app.logger.plot({{1, "v1:2", "er"},{1,"estimator.result.state.vL1:2",""}}, "Font
 app.logger.plot({1, "input",""}, "phase",phase, "Fontsize",FS, "Linewidth",LW, "fig_num",31); % 制御入力: Thrust, roll, pitch, yaw
 
 % 質量 4
-app.logger.plot({1, "state.mL", "e"},"phase",phase, "fig_num",41);
+% app.logger.plot({1, "state.mL", "e"},"phase",phase, "fig_num",41);
 %app.logger.plot({1, "estimator.result.ekf_mL", ""},"phase","tfl", "Fontsize",FS, "Linewidth",LW, "fig_num",42);
 
 % その他 5
-% app.logger.plot({1, "estimator.result.state.pT", "e"},"phase",phase, "Fontsize",FS, "Linewidth",LW,"fig_num",51);
+app.logger.plot({1, "estimator.result.state.pT", "e"},"phase",phase, "Fontsize",FS, "Linewidth",LW,"fig_num",51);
 app.logger.plot({1, "controller.result.theatx", "e"},"phase",phase, "Fontsize",FS, "Linewidth",LW,"fig_num",52);
 app.logger.plot({1, "controller.result.theaty", "e"},"phase",phase, "Fontsize",FS, "Linewidth",LW,"fig_num",53);
 % app.logger.plot({1, "controller.result.beta2", "e"}, "phase",phase, "Fontsize",FS, "Linewidth",LW);
