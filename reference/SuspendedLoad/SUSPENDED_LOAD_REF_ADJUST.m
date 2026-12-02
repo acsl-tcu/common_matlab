@@ -78,7 +78,7 @@ classdef SUSPENDED_LOAD_REF_ADJUST < handle
 
             p = model_state.p;
             pL_raw = sensor.state(2).p;% = pL :estimatorの結果は真下に補正されていたりするので。
-            mL = model_state.mL;
+            % mL = model_state.mL;
             if isempty(obj.baseP) % 空回しで設定
                 obj.baseP = p - pL_raw; % 初期配置(dx,dy)を保存：着陸時その配置にする
             end
@@ -91,7 +91,7 @@ classdef SUSPENDED_LOAD_REF_ADJUST < handle
             L = obj.self.parameter.get("cableL");
 
             if cha == 't' || cha == '0' || cha == 'a' % 空回し含む
-                if p(3) > obj.pL0(3) + L * 0.5 % 離陸判定
+                if p(3) > obj.pL0(3) + L * 0.9 % 離陸判定
                 % if mL > 0.02 % 離陸判定
                     % 牽引物の初期高さ+0.6*ケーブル長より高度が上がったら
                     % 実際の牽引物位置に寄せていく

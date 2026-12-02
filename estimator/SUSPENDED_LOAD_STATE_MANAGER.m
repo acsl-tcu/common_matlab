@@ -79,13 +79,17 @@ classdef SUSPENDED_LOAD_STATE_MANAGER < handle
                     % vL = v + (1 - k) * (vL - v);
                     % delta = pL - p;
                     % pT = delta / norm(delta);
+                    pL = [p(1:2);p(3)-obj.cableL_L0];
+                    pT = [0;0;-1];
+                    vL = [0;0;0];
+                    state.set_state("wL", vL);
                     tmL = (1 - k) * obj.mL_L0; % mL : mL_L0 => 0
                     mL = min(mL, tmL);
                 end
-                pL = [p(1:2);p(3)-obj.cableL_L0];
-                pT = [0;0;-1];
-                vL = [0;0;0];
-                state.set_state("wL", vL);
+                % pL = [p(1:2);p(3)-obj.cableL_L0];
+                % pT = [0;0;-1];
+                % vL = [0;0;0];
+                % state.set_state("wL", vL);
             end
 
             state.set_state("pL", pL);
