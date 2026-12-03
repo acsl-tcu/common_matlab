@@ -55,8 +55,19 @@ end
 
 % Leave exactly one reference_args line uncommented.
 % reference_args = {"gen_ref_circle",{"freq",10,"center",[0;0;0.6],"radius",1},4}; % circle
+% reference_args = {"gen_ref_circle",{"freq",8,"center",[0;0;0.6],"radius",1},4}; % circle
+% reference_args = {"gen_ref_circle",{"freq",6,"center",[0;0;0.6],"radius",1},4}; % circle
+
+% reference_args = {"gen_ref_figure8",{"freq",10,"orig",[0;0;0.6],"size",[1,1,0],"phase",0}}; % figure8
+% reference_args = {"gen_ref_figure8",{"freq",8,"orig",[0;0;0.6],"size",[1,1,0],"phase",0}}; % figure8
+% reference_args = {"gen_ref_figure8",{"freq",6,"orig",[0;0;0.6],"size",[1,1,0],"phase",0}}; % figure8
+
+reference_args = {"gen_ref_ptp",{"freq",0,"hold_time",1,"waypoints",[-1 -1 0.6; repmat([1 -1 0.6; 1 1 0.6; -1 1 0.6; -1 -1 0.6],3,1)]}}; % square 3 laps, Total: 84s
+% reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 0.6; repmat([1 -1 0.6; 1 1 0.6; -1 1 0.6; -1 -1 0.6],3,1)]}}; % square 3 laps, Total: 69.6s
+% reference_args = {"gen_ref_ptp",{"freq",43.2,"hold_time",1,"waypoints",[-1 -1 0.6; repmat([1 -1 0.6; 1 1 0.6; -1 1 0.6; -1 -1 0.6],3,1)]}}; % square 3 laps, Total: 55.2s
+
+
 % reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;0.6],"radius",[1,1,0.2]},4}; % saddle
-reference_args = {"gen_ref_figure8",{"freq",8,"orig",[0;0;0.6],"size",[1,1,0],"phase",0}}; % figure8
 % reference_args = {"gen_ref_circle",{"freq",10,"center",[0;0;0.6],"radius",0},4}; % hovering
 % reference_args = {"gen_ref_spline_edmd", {"point",9,"order",9,"point_dt",5,"seed",trajectory_seed}};
 Setting.simhl_trajectory = string(reference_args{1});
@@ -78,9 +89,11 @@ agent.controller.set_function_class("nominal", HLC(agent, Controller_HL(dt)));
 %run("ExpBase");
 agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",0.6));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"vd",0.1));
+agent.reference.set_function_class("go2ini", GO_TO_FLIGHT_INITIAL_STATE_REFERENCE(agent));
+
+agent.cha_allocation.a.reference = ["takeoff", "go2ini"];
+agent.cha_allocation.t.reference = ["takeoff", "go2ini"];
 agent.cha_allocation.f.reference = "time_varying";
-agent.cha_allocation.a.reference = "takeoff";
-agent.cha_allocation.t.reference = "takeoff";
 agent.cha_allocation.l.reference = "landing";
 motive.getData(agent);
 
@@ -98,6 +111,6 @@ app.logger.plot({1, "v", "er"}, "fig_num", 3,"xrange",[app.time.ts,app.time.te],
     "fontsize", 14);
 app.logger.plot({1, "p1-p2-p3", "er"}, "fig_num", 4, "phase", 'tfl', "color", 0, ...
     "linewidth", 2.5, "fontsize", 14);
-app.logger.plot({1, "controller.result.delta_u_edmd", ""}, "fig_num", 5, "phase", 'f', "linewidth", 2.5, "fontsize", 14);
+% app.logger.plot({1, "controller.result.delta_u_edmd", ""}, "fig_num", 5, "phase", 'f', "linewidth", 2.5, "fontsize", 14);
 %app.logger.plot({1, "input", ""},"ax",app.UIAxes4,"xrange",[app.time.ts,app.time.t]);
 end

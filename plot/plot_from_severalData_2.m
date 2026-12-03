@@ -18,7 +18,7 @@ defaults.target = [
     "p1-p2"
     % "input"
     % "p1-p2-p3"
-    "controller.result.delta_u_edmd"
+    % "controller.result.delta_u_edmd"
     ];
 % "controller.result.delta_u_edmd_applied" は実際に公称入力から引いた補償量（全4成分）。
 % input1: スラストのみ、input2:4: 回転方向の入力のみ（別々のFigure）。
