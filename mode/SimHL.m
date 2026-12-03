@@ -62,10 +62,9 @@ end
 % reference_args = {"gen_ref_figure8",{"freq",8,"orig",[0;0;0.6],"size",[1,1,0],"phase",0}}; % figure8
 % reference_args = {"gen_ref_figure8",{"freq",6,"orig",[0;0;0.6],"size",[1,1,0],"phase",0}}; % figure8
 
-reference_args = {"gen_ref_ptp",{"freq",0,"hold_time",1,"waypoints",[-1 -1 0.6; repmat([1 -1 0.6; 1 1 0.6; -1 1 0.6; -1 -1 0.6],3,1)]}}; % square 3 laps, Total: 84s
-% reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 0.6; repmat([1 -1 0.6; 1 1 0.6; -1 1 0.6; -1 -1 0.6],3,1)]}}; % square 3 laps, Total: 69.6s
-% reference_args = {"gen_ref_ptp",{"freq",43.2,"hold_time",1,"waypoints",[-1 -1 0.6; repmat([1 -1 0.6; 1 1 0.6; -1 1 0.6; -1 -1 0.6],3,1)]}}; % square 3 laps, Total: 55.2s
-
+% reference_args = {"gen_ref_ptp",{"freq",72,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 84s
+% reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 69.6s
+reference_args = {"gen_ref_ptp",{"freq",43.2,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 55.2s
 
 % reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;0.6],"radius",[1,1,0.2]},4}; % saddle
 % reference_args = {"gen_ref_circle",{"freq",10,"center",[0;0;0.6],"radius",0},4}; % hovering

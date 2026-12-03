@@ -16,6 +16,7 @@ function figures = plot_from_severalData_2(files, settings)
 defaults.target = [
     % "controller.result.delta_u_edmd_applied1"
     "p1-p2"
+    "controller.result.delta_u_edmd2"
     % "input"
     % "p1-p2-p3"
     % "controller.result.delta_u_edmd"
@@ -30,7 +31,10 @@ defaults.attribute = "er"; % e:推定、s:センサ、r:目標、p:真値
 defaults.phase = "f";      % "tfl":離陸・飛行・着陸、"":全フェーズ
 defaults.time = [-Inf Inf]; % 絶対時刻[s]の範囲（phaseと両方適用）
 defaults.agent_id = 1;     % 保存されたData.agentの番号
+
+% defaults.fsave = 0;      % 0:保存なし 1:fig 2:png 3:jpg 4:pdf 5:eps
 defaults.fsave = 2;      % 0:保存なし 1:fig 2:png 3:jpg 4:pdf 5:eps
+
 defaults.savefolder = "";  % 保存時に空ならフォルダ選択
 defaults.ftitle = false;
 defaults.fcolor = true;    % 時系列のフェーズ背景
@@ -94,7 +98,11 @@ for file = reshape(files,1,[])
     agent = D.agent(settings.agent_id);
     [~,base] = fileparts(file);
     fprintf('\n%s (%d samples)\n',base,numel(ids));
-    for target = reshape(settings.target,1,[])
+            styles = {'-','-',':','-.'};
+
+    % for target = reshape(settings.target,1,[])
+    for k = 1:length(settings.target)
+        target = settings.target(k);
         % 項目が未保存なら、その項目だけ警告して次へ進む。
         try
             [series,atts,components,isPath] = collect(agent,target,settings.attribute,ids);
@@ -106,7 +114,8 @@ for file = reshape(files,1,[])
         ax = axes(fig); hold(ax,'on'); grid(ax,'on'); box(ax,'on');
         ax.FontSize = settings.fontsize;
         colors = lines(max(4,max(components)));
-        styles = {'-','--',':','-.'};
+
+        % styles = {'-','b-',':','-.'};
         for a = 1:numel(series)
             Y = series{a};
             expanded = nan(ids(end)-ids(1)+1,size(Y,2));
@@ -122,11 +131,23 @@ for file = reshape(files,1,[])
                 % 非選択フェーズをNaNで区切り、離れた区間を線で結ばない。
                 tx = t(ids(1):ids(end));
                 for c = 1:size(Y,2)
-                    plot(ax,tx,Y(:,c),'Color',colors(components(c),:), ...
-                        'LineStyle',styles{1+mod(a-1,4)},'LineWidth',settings.linewidth, ...
+                    plot(ax,tx,Y(:,c),'Color','r', ...
+                        'LineStyle',styles{1+mod(k-1,4)},'LineWidth',settings.linewidth, ...
                         'DisplayName',component_name(target,components(c),atts(a)));
                 end
             end
+        end
+        % 補償入力と制御入力を同一Figureに表示
+        if target == "controller.result.delta_u_edmd2"
+
+            Y_input = read_series(agent,"controller.result.input",ids);
+
+            plot(ax,t(ids),Y_input(:,2), ...
+                'Color','b',...
+                'LineStyle','-', ...
+                'LineWidth',settings.linewidth, ...
+                'DisplayName','Control input');
+
         end
         if isPath
             xlabel(ax,'x [m]'); ylabel(ax,'y [m]'); axis(ax,'equal');
@@ -137,7 +158,7 @@ for file = reshape(files,1,[])
             if settings.fcolor, shade_phase(ax,t,phase,ids); end
         end
         if settings.ftitle, title(ax,base+" / "+target,'Interpreter','none'); end
-        legend(ax,'show','Location',settings.lgd_loc,'Interpreter','none', ...
+        legend(ax,'show','Location','northeast','Interpreter','none', ...
             'FontSize',max(8,settings.fontsize-4));
         figures(end+1,1) = fig; %#ok<AGROW>
         if settings.fsave>0
@@ -262,10 +283,17 @@ elseif contains(target,"input") || contains(target,"delta_u"), labels=["T","tau_
 else, labels=strings(0); end
 if c<=numel(labels), name=labels(c); else, name="component "+c; end
 name = strtrim(name+" "+attribute_name(att));
+if target == "controller.result.delta_u_edmd2"
+    name = "Compensation input";
+end
+
 end
 
 function label = axis_label(target)
-if ~isempty(regexp(char(target),'^p\d*(:\d+)*$','once')), label="Position [m]";
+if any(target == ["controller.result.delta_u_edmd2", ...
+        "controller.result.input2"])
+    label = "Torque [Nm]";
+elseif ~isempty(regexp(char(target),'^p\d*(:\d+)*$','once')), label="Position [m]";
 elseif ~isempty(regexp(char(target),'^v\d*(:\d+)*$','once')), label="Velocity [m/s]";
 elseif startsWith(target,"q"), label="Angle [rad]";
 elseif startsWith(target,"w"), label="Angular velocity [rad/s]";

@@ -6,7 +6,7 @@ arguments
     baseName string = "SimHL"
     opts.firstSeed (1,1) double {mustBeInteger,mustBeNonnegative} = 1
     % opts.phaseSeconds (1,5) double {mustBeNonnegative} = [3, 15, 40, 10, 2]
-    opts.phaseSeconds (1,5) double {mustBeNonnegative} = [3, 11, 30+12, 10, 2]
+    opts.phaseSeconds (1,5) double {mustBeNonnegative} = [3, 11, 43.2+12, 10, 2]
     % opts.phaseSeconds (1,5) double {mustBeNonnegative} = [3, 11, 69.6, 10, 2]
     % opts.phaseSeconds (1,5) double {mustBeNonnegative} = [3, 11, 55.2, 10, 2]
 
