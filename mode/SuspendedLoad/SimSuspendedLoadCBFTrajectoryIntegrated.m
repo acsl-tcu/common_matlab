@@ -8,7 +8,20 @@ cbfMode = 0;    % 0: 実入力CBF
 %%-----CBF診断表示設定-------
 cbfDiagConsole = true;  % 実行中の表示
 cbfDiagGraphs  = true;  % 終了後のグラフ
-trajCorrectionEnabled = true;  % false: 軌道修正・追加ログ・グラフを全て無効
+%%-----軌道修正方式の設定-------
+% "NONE"                : 軌道修正なし（CBFは別設定）
+% "STALL_GUIDE"         : 従来方式（停滞誘導・適応的進行調整）
+% "DAMPED_RETURN"       : 速度誤差減衰・共通幾何判定・部分復帰
+% "PROGRESS_RETURN"     : 回避中の進行速度補正・段階的復帰
+% "HLC_LAYER_DECOUPLED" : HLC階層間干渉抑制（飛行前に実際のHLC設定から計算）
+% 新3方式は実入力CBF ID3・dt=0.025 sのSim検証用。
+trajCorrectionMethod = "HLC_LAYER_DECOUPLED";
+trajMethodInfo = CBF_TRAJ_METHOD_INFO(trajCorrectionMethod);
+trajCorrectionMethod = string(trajMethodInfo.name);
+trajCorrectionEnabled = trajMethodInfo.enabled;
+assert(cbfMode == 0 || ~trajCorrectionEnabled, ...
+    'CBFTraj:VirtualUnsupported', ...
+    '仮想入力CBFでは軌道修正方式をNONEにしてください。');
 
 %%------------
 in_prog_func = @(app) in_prog(app);
@@ -104,19 +117,6 @@ end
 
 agent.controller.set_function_class("hlc_suspended", hlc);
 
-if cbfMode == 0 && trajCorrectionEnabled
-    trajCfg = struct( ...
-        'dt',dt, ...
-        'cbfId',realCBFId, ...
-        'referenceMethod',1); % 1～5のみ切替
-
-    trajCfg.waypointRef = wpRef;
-    trajCfg.hlc = hlc;
-
-    agent.reference.set_function_class('cbf_traj', ...
-        CBF_TRAJ_REFERENCE(agent,trajCfg));
-end
-
 % CBF診断履歴を初期化
 CBF_REAL_DIAG_VIEW('reset');
 
@@ -135,18 +135,6 @@ end
 
 agent.set_cha_allocation_for_all("sensor","motive");
 agent.set_cha_allocation_for_all("estimator",["ekf","loadstate"]);
-agent.cha_allocation.a.reference =["takeoff","sload"]; % aも忘れずにセットする
-agent.cha_allocation.t.reference =["takeoff","sload"];
-% agent.cha_allocation.f.reference =["timevarying","sload"];
-%%----------ウェイポイントリファレンス-------------
-if cbfMode == 0 && trajCorrectionEnabled
-    agent.cha_allocation.f.reference = ["waypoint","sload","cbf_traj"];
-else
-    agent.cha_allocation.f.reference = ["waypoint","sload"];
-end
-%%-----------------------------------------------
-agent.cha_allocation.l.reference =["landing","sload"];
-
 %% ============================================================
 % ここから障害物・地面の定義
 % ============================================================
@@ -185,6 +173,60 @@ agent.sensor.set_function_class("cbf_spherical", ...
 % Motiveと球形模擬センサを両方使用
 agent.set_cha_allocation_for_all( ...
     "sensor", ["motive", "cbf_spherical"]);
+%% 軌道修正器の初期化・登録（障害物・センサ生成後）
+if cbfMode == 0 && trajCorrectionEnabled
+    if trajMethodInfo.modern
+        assert(realCBFId == 3 && abs(dt-.025)<1e-10, ...
+            'CBFTraj:Provider', ...
+            '選択方式は実入力CBF ID3・25msに対応しています。');
+    end
+
+    modeDir = fileparts(which('SimSuspendedLoadCBFTrajectoryIntegrated'));
+    assert(~isempty(modeDir),'CBFTraj:Path','Simのパスを確認してください。');
+    preflightRoot = fullfile(modeDir,'CBF_TRAJ_PREFLIGHT');
+    if ~isfolder(preflightRoot)
+        mkdir(preflightRoot);
+    end
+    trajPreflightFolder = tempname(preflightRoot);
+    mkdir(trajPreflightFolder);
+
+    trajCfg = struct( ...
+        'dt',dt, ...
+        'cbfId',realCBFId, ...
+        'referenceMethod',1, ...
+        'correctionMethod',trajCorrectionMethod, ...
+        'waypointRef',wpRef, ...
+        'hlc',hlc, ...
+        'world',worldObstacles, ...
+        'preflightFolder',trajPreflightFolder);
+
+    agent.reference.set_function_class('cbf_traj', ...
+        CBF_TRAJ_CREATE_REFERENCE(agent,trajCfg));
+else
+    wpRef.adaptiveProgress = false; % NONE: 元軌道の時間進行を維持
+end
+
+%% リファレンスのフェーズ別実行順序（全登録後に最終確定）
+% set_function_class は既定の割り当てを全フェーズへ再設定する。
+% したがって必ず cbf_traj の登録後に設定し、以降は再登録しない。
+agent.cha_allocation.a.reference = ["takeoff","sload"];
+agent.cha_allocation.t.reference = ["takeoff","sload"];
+
+if cbfMode == 0 && trajCorrectionEnabled
+    agent.cha_allocation.f.reference = ["waypoint","sload","cbf_traj"];
+else
+    agent.cha_allocation.f.reference = ["waypoint","sload"];
+end
+
+agent.cha_allocation.l.reference = ["landing","sload"];
+
+% 飛行開始前の確認（各フェーズの参照クラスの実行順）
+fprintf('[Reference allocation] method=%s\n',char(trajCorrectionMethod));
+disp(agent.cha_allocation.a.reference);
+disp(agent.cha_allocation.t.reference);
+disp(agent.cha_allocation.f.reference);
+disp(agent.cha_allocation.l.reference);
+
 post_func = @(app) post(app, worldObstacles, cbfDiagGraphs, ...
     cbfMode == 0 && trajCorrectionEnabled);
 %%

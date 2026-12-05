@@ -1,0 +1,5 @@
+input,lower,upper,hoverInput,symmetricHeadroom
+T,0,20,8.84862,8.84862
+tauX,-1,1,-0,1
+tauY,-1,1,0,1
+tauZ,-1,1,0,1

@@ -1,0 +1,8 @@
+parameter,value
+mass,0.762
+jx,0.02237568
+jy,0.02985236
+jz,0.0480374
+gravity,9.81
+loadmass,0.14
+cableL,2
