@@ -181,14 +181,15 @@ if cbfMode == 0 && trajCorrectionEnabled
             '選択方式は実入力CBF ID3・25msに対応しています。');
     end
 
-    modeDir = fileparts(which('SimSuspendedLoadCBFTrajectoryIntegrated'));
-    assert(~isempty(modeDir),'CBFTraj:Path','Simのパスを確認してください。');
-    preflightRoot = fullfile(modeDir,'CBF_TRAJ_PREFLIGHT');
-    if ~isfolder(preflightRoot)
-        mkdir(preflightRoot);
-    end
-    trajPreflightFolder = tempname(preflightRoot);
-    mkdir(trajPreflightFolder);
+    % modeDir = fileparts(which('SimSuspendedLoadCBFTrajectoryIntegrated'));
+    % assert(~isempty(modeDir),'CBFTraj:Path','Simのパスを確認してください。');
+    % preflightRoot = fullfile(modeDir,'CBF_TRAJ_PREFLIGHT');
+    % if ~isfolder(preflightRoot)
+    %     mkdir(preflightRoot);
+    % end
+    % trajPreflightFolder = tempname(preflightRoot);
+    % mkdir(trajPreflightFolder);
+    trajPreflightFolder = ''; % 飛行前の診断CSVを保存しない
 
     trajCfg = struct( ...
         'dt',dt, ...

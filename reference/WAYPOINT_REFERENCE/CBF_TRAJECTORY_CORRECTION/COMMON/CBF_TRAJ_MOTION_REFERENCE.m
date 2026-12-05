@@ -33,7 +33,7 @@ classdef CBF_TRAJ_MOTION_REFERENCE < handle
                 obj.packetFcn=@CBF_TRAJ_PHYSICAL_PACKET;
             end
             assert(cfg.cbfId==3,'CBFTraj:Provider','Motion correction requires the verified real-input ID3 geometry provider.');
-            assert(isfolder(cfg.preflightFolder),'CBFTraj:PreflightFolder','Preflight diagnostic folder is missing.');
+            assert(isempty(cfg.preflightFolder)||isfolder(cfg.preflightFolder),'CBFTraj:PreflightFolder','Preflight diagnostic folder is missing.');
             [obj.opts,obj.st,obj.blend]=CBF_TRAJ_MOTION_CORRECTION('init',agent,cfg.hlc,cfg.dt,cfg.world,cfg.preflightFolder,cfg.correctionMethod);
             obj.reset();
             % The original waypoint still advances time and evaluates its jet

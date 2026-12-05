@@ -1453,7 +1453,10 @@ actual=cell(numel(names),1);paths=actual;
 for k=1:numel(names)
  paths{k}=fullfile(root,names{k});actual{k}=hash169(readUtf8169(paths{k}));
 end
-ok=strcmp(actual,expected(:));writetable(table(names(:),paths,actual,expected(:),ok,'VariableNames',{'source','path','actualSHA256','expectedSHA256','match'}),fullfile(folder,'HLC_SOURCE_CHECK.csv'));
+ok=strcmp(actual,expected(:));
+if ~isempty(folder)
+    writetable(table(names(:),paths,actual,expected(:),ok,'VariableNames',{'source','path','actualSHA256','expectedSHA256','match'}),fullfile(folder,'HLC_SOURCE_CHECK.csv'));
+end
 assert(all(ok),'CBFTraj:HLCSourceChanged','HLC hierarchy has not been verified for this source revision.');
 end
 
@@ -1472,8 +1475,12 @@ f=which('HLC_SUSPENDED_LOAD_CBF_REAL');
 assert(~isempty(f),'CBFTraj:InputBoxSource','Cannot locate the active HLC source.');
 txt=readUtf8169(f);
 [lo,hi]=readInputBox235(txt);
-writetable(table(["T";"tauX";"tauY";"tauZ"],lo,hi,'VariableNames',{'input','lower','upper'}),fullfile(folder,'INPUT_BOUNDS.csv'));
-writetable(table(string(f),string(hash169(txt)),'VariableNames',{'sourcePath','sourceSHA256'}),fullfile(folder,'INPUT_BOUNDS_PROVENANCE.csv'));
+if ~isempty(folder)
+    writetable(table(["T";"tauX";"tauY";"tauZ"],lo,hi,'VariableNames',{'input','lower','upper'}),fullfile(folder,'INPUT_BOUNDS.csv'));
+end
+if ~isempty(folder)
+    writetable(table(string(f),string(hash169(txt)),'VariableNames',{'sourcePath','sourceSHA256'}),fullfile(folder,'INPUT_BOUNDS_PROVENANCE.csv'));
+end
 [u0,rc,vf0]=rawMap212(hlc,par,P,x,j);
 assert(all(isfinite(u0))&&isfinite(rc)&&rc>sqrt(eps),'CBFTraj:PreflightMap','HLC nominal map is nonfinite or ill-conditioned at preflight.');
 head=min(u0-lo,hi-u0);
@@ -1503,11 +1510,21 @@ assert(isfinite(rel)&&rel<1e-3,'CBFTraj:DerivativeRefinement','Local sensitivity
 sh=norm(G*Pf,2);sf=norm(G*(eye(3)-Pf),2);
 rho=blendWeight234(sh,sf);
 cal=struct('Pf',Pf,'rho',rho,'A',A,'G',G,'sh',sh,'sf',sf,'rank',rk);
-writetable(array2table(A,'VariableNames',{'vx','vy','vz'}),fullfile(folder,'FIRST_LAYER_MATRIX.csv'));
-writetable(array2table(Pf,'VariableNames',{'vx','vy','vz'}),fullfile(folder,'NULLSPACE_MATRIX.csv'));
-writetable(array2table(G,'VariableNames',{'vx','vy','vz'}),fullfile(folder,'NORMALIZED_INPUT_JACOBIAN.csv'));
-writetable(table(["T";"tauX";"tauY";"tauZ"],lo,hi,u0,head,'VariableNames',{'input','lower','upper','hoverInput','symmetricHeadroom'}),fullfile(folder,'INPUT_HEADROOM.csv'));
-writetable(table(rk,sh,sf,rho,h,rel,rc,norm(A*Pf,'fro'),1000*toc(tt234),'VariableNames',{'firstLayerRank','nullSensitivity','firstLayerSensitivity','rho','differenceStep','relativeRefinement','hoverRcond','nullResidual','preflightMs'}),fullfile(folder,'PREFLIGHT_CALIBRATION.csv'));
+if ~isempty(folder)
+    writetable(array2table(A,'VariableNames',{'vx','vy','vz'}),fullfile(folder,'FIRST_LAYER_MATRIX.csv'));
+end
+if ~isempty(folder)
+    writetable(array2table(Pf,'VariableNames',{'vx','vy','vz'}),fullfile(folder,'NULLSPACE_MATRIX.csv'));
+end
+if ~isempty(folder)
+    writetable(array2table(G,'VariableNames',{'vx','vy','vz'}),fullfile(folder,'NORMALIZED_INPUT_JACOBIAN.csv'));
+end
+if ~isempty(folder)
+    writetable(table(["T";"tauX";"tauY";"tauZ"],lo,hi,u0,head,'VariableNames',{'input','lower','upper','hoverInput','symmetricHeadroom'}),fullfile(folder,'INPUT_HEADROOM.csv'));
+end
+if ~isempty(folder)
+    writetable(table(rk,sh,sf,rho,h,rel,rc,norm(A*Pf,'fro'),1000*toc(tt234),'VariableNames',{'firstLayerRank','nullSensitivity','firstLayerSensitivity','rho','differenceStep','relativeRefinement','hoverRcond','nullResidual','preflightMs'}),fullfile(folder,'PREFLIGHT_CALIBRATION.csv'));
+end
 fprintf('[CBF trajectory preflight] rank=%d sh=%.9g sf=%.9g rho=%.9g\n',rk,sh,sf,rho);
 end
 

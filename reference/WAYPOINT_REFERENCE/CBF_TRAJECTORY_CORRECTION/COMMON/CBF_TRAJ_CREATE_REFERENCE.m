@@ -5,6 +5,9 @@ assert(isstruct(cfg)&&isfield(cfg,'correctionMethod'), ...
 info=CBF_TRAJ_METHOD_INFO(cfg.correctionMethod);
 assert(info.enabled,'CBFTraj:Disabled','NONE must not register cbf_traj.');
 cfg.correctionMethod=info.name;
+% Empty folder disables optional preflight CSV logging.
+if ~isfield(cfg,'preflightFolder'),cfg.preflightFolder='';end
+cfg.preflightFolder=char(cfg.preflightFolder);
 if info.modern
     assert(cfg.hlc.cbfConfig.cbfId==3&&abs(cfg.dt-.025)<1e-10, ...
         'CBFTraj:Provider','Selected motion method requires real-input CBF ID3 and dt=0.025 s.');
@@ -15,6 +18,10 @@ else
     % Preserve the original legacy class, its options and waypoint governor.
     obj=CBF_TRAJ_REFERENCE(agent,cfg);
 end
-CBF_TRAJ_GUI_REPORT('preflight',agent,cfg.hlc,cfg.preflightFolder,info.name);
-fprintf('[CBF trajectory] method=%s; preflight=%s\n',info.name,cfg.preflightFolder);
+if ~isempty(cfg.preflightFolder)
+    CBF_TRAJ_GUI_REPORT('preflight',agent,cfg.hlc,cfg.preflightFolder,info.name);
+    fprintf('[CBF trajectory] method=%s; preflight=%s\n',info.name,cfg.preflightFolder);
+else
+    fprintf('[CBF trajectory] method=%s; preflight CSV output=OFF\n',info.name);
+end
 end
