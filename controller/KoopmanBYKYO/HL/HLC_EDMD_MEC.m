@@ -78,9 +78,9 @@ classdef HLC_EDMD_MEC < handle
             end
             % 補償を適用するかどうかを切り替える
 
-            % u_comp = u_nom - delta_u;      %もともと+だった
+            u_comp = u_nom - delta_u;      %許さんで+だった
             % u_comp = [u_nom(1); - delta_u(2:4)];      %もともと+だった
-            u_comp = u_nom;
+            % u_comp = u_nom;
             u_comp = [max(0, min(10, u_comp(1))); ...
                 max(-1, min(1, u_comp(2))); ...
                 max(-1, min(1, u_comp(3))); ...

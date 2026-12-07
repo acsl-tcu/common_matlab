@@ -26,8 +26,8 @@ agent.input_transform = THRUST2THROTTLE_DRONE(agent,InputTransform_Thrust2Thrott
 % Leave exactly one reference_args line uncommented.
 % for datasets 
 % reference_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1},4}; % circle
-reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;0.5],"radius",[1,0,0]},4}; % saddle
-% reference_args = {"gen_ref_figure8",{"freq",10,"orig",[0;0;1.0],"size",[1 1 0],"phase",0}}; % figure8
+% reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;0.5],"radius",[1,0,0]},4}; % saddle
+reference_args = {"gen_ref_figure8",{"freq",6,"orig",[0;0;1.0],"size",[1 1 0],"phase",0}}; % figure8
 % reference_args = {"gen_ref_circle",{"freq",5,"center",[0;0;0.5],"radius",0},4}; % hovering
 % reference_args = {"gen_ref_heart",{"freq",20,"orig",[0;0;1],"size",[1,1,0], "phase",0}}; % circle
 
@@ -51,7 +51,7 @@ reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;0.5],"radius",[1,0,0
 % Align the first point with the EKF position when flight starts.
 % agent.reference.time_var.fAnchorXYToEstimator = true;
 agent.reference.set_function_class("time_var", TIME_VARYING_REFERENCE(agent, reference_args));
-agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent, "zd", 0.5));
+agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent, "zd", 1.0));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent, "dt", dt, "vd", 0.1));
 agent.reference.set_function_class("go2ini", GO_TO_FLIGHT_INITIAL_STATE_REFERENCE(agent));
 
