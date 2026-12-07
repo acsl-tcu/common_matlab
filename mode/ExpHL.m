@@ -17,7 +17,7 @@ initial_state.w = [0; 0; 0];
 
 agent = DRONE;
 % agent.plant = DRONE_EXP_MODEL(agent,Model_Drone_Exp(dt, initial_state, "udp", )[1, 252]));
-agent.plant = DRONE_EXP_MODEL(agent,Model_Drone_Exp(dt, initial_state, "serial", "COM4"));
+agent.plant = DRONE_EXP_MODEL(agent,Model_Drone_Exp(dt, initial_state, "serial", "COM3"));
 agent.parameter = DRONE_PARAM("DIATONE");
 agent.estimator = EKF(agent, Estimator_EKF(agent,dt,MODEL_CLASS(agent,Model_EulerAngle(dt, initial_state, 1)),["p", "q"]));
 agent.sensor = MOTIVE(agent, motive, dt);
@@ -26,9 +26,9 @@ agent.input_transform = THRUST2THROTTLE_DRONE(agent,InputTransform_Thrust2Thrott
 % Leave exactly one reference_args line uncommented.
 % for datasets 
 % reference_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1},4}; % circle
-% reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;1.0],"radius",[1,1,0.2]},4}; % saddle
+reference_args = {"gen_ref_saddle",{"freq",10,"center",[0;0;0.5],"radius",[1,0,0]},4}; % saddle
 % reference_args = {"gen_ref_figure8",{"freq",10,"orig",[0;0;1.0],"size",[1 1 0],"phase",0}}; % figure8
-% reference_args = {"gen_ref_circle",{"freq",5,"center",[0;0;1.0],"radius",0},4}; % hovering
+% reference_args = {"gen_ref_circle",{"freq",5,"center",[0;0;0.5],"radius",0},4}; % hovering
 % reference_args = {"gen_ref_heart",{"freq",20,"orig",[0;0;1],"size",[1,1,0], "phase",0}}; % circle
 
 % reference_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1},4}; % circle
@@ -38,7 +38,9 @@ agent.input_transform = THRUST2THROTTLE_DRONE(agent,InputTransform_Thrust2Thrott
 
 % p2pの正方形、hold_time=0にすると四隅で固まらずに飛行可能
 % reference_args = {"gen_ref_ptp",{"freq",72,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 84s
-reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 69.6s
+% reference_args = {"gen_ref_ptp",{"freq",72,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 84s
+
+% reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 69.6s
 % reference_args = {"gen_ref_ptp",{"freq",43.2,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 55.2s
 % reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 1; repmat([1 -1 1; 1 1 1; -1 1 1; -1 -1 1],3,1)]}}; % square 3 laps, Total: 69.6s
 
@@ -49,7 +51,7 @@ reference_args = {"gen_ref_ptp",{"freq",57.6,"hold_time",1,"waypoints",[-1 -1 1;
 % Align the first point with the EKF position when flight starts.
 % agent.reference.time_var.fAnchorXYToEstimator = true;
 agent.reference.set_function_class("time_var", TIME_VARYING_REFERENCE(agent, reference_args));
-agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent, "zd", 1.0));
+agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent, "zd", 0.5));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent, "dt", dt, "vd", 0.1));
 agent.reference.set_function_class("go2ini", GO_TO_FLIGHT_INITIAL_STATE_REFERENCE(agent));
 
@@ -98,14 +100,16 @@ app.logger.plot({1, "p", "er"},"ax",app.UIAxes,"phase","tfl");
 % app.logger.plot({1, "inner_input", ""}, "fig_num", 1,"xrange",[app.time.ts,app.time.te]);
  app.logger.plot({1, "inner_input", ""},"fig_num",3,"phase","tfl");
 
- % app.logger.plot({1, "q", "e"},"fig_num", 4,"phase","tfl");
+ app.logger.plot({1, "q", "e"},"fig_num", 4,"phase","tfl");
 % app.logger.plot({1, "input", ""},"fig_num", 1,"phase","tfl");
 app.logger.plot({1, "v", "er"}, "fig_num", 2,"phase","tfl");
 % app.logger.plot({1, "controller.result.input", ""},"fig_num",5,"phase",'f');
  % app.logger.plot({1, "inner_input", ""},"fig_num",3,"phase","tfl");
  app.logger.plot({1, "p1-p2-p3", "er"},"fig_num", 6,"phase",'tfl', "color",0);
- % app.logger.plot({1, "controller.result.delta_u_edmd", ""},"fig_num", 10,"phase",'f', "color",0);
+ app.logger.plot({1, "controller.result.delta_u_edmd", ""},"fig_num", 10,"phase",'f', "color",0);
  % app.logger.plot({1, "controller.result.u_explore", "er"},"fig_num", 11,"phase",'f');
+  app.logger.plot({{1, "controller.result.delta_u_edmd1", ""},{1, "controller.result.input1", ""},{1, "controller.result.u_nom1", ""}},"fig_num", 14,"phase",'f');
+
  app.logger.plot({{1, "controller.result.delta_u_edmd2", ""},{1, "controller.result.input2", ""},{1, "controller.result.u_nom2", ""}},"fig_num", 12,"phase",'f');
  app.logger.plot({{1, "controller.result.delta_u_edmd3", ""},{1, "controller.result.input3", ""},{1, "controller.result.u_nom3", ""}},"fig_num", 13,"phase",'f');
  % app.logger.plot({1,"sensor.result.bias_eul",""},"fig_num", 14,"phase",'tfl');

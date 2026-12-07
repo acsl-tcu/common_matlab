@@ -78,7 +78,9 @@ classdef HLC_EDMD_MEC < handle
             end
             % 補償を適用するかどうかを切り替える
 
-            u_comp = u_nom - delta_u;
+            % u_comp = u_nom - delta_u;      %もともと+だった
+            % u_comp = [u_nom(1); - delta_u(2:4)];      %もともと+だった
+            u_comp = u_nom;
             u_comp = [max(0, min(10, u_comp(1))); ...
                 max(-1, min(1, u_comp(2))); ...
                 max(-1, min(1, u_comp(3))); ...
@@ -281,6 +283,7 @@ classdef HLC_EDMD_MEC < handle
             active_channels = logical(obj.residual.active_channels(:));
             if numel(active_channels) ~= 4
                 active_channels = [true; true; true; true];
+                % active_channels = [false; true; true; true];
             end
 
             idx = find(active_channels);

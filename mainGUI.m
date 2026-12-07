@@ -31,10 +31,10 @@ Setting.fAutoSimulation = true; % automatically run and save simulation trials
 Setting.nAutoTrials = 1; % number of trials (seed increments for each trial)
 
 
-Setting.mode = SimBaseMode(5); % SimHL
+% Setting.mode = SimBaseMode(5); % SimHL
 % Setting.mode = SimBaseMode(15); % SimFHL
 
-% Setting.mode = ExpBaseMode(5); % Exp
+Setting.mode = ExpBaseMode(5); % Exp
 % Setting.mode = ExpBaseMode(13); % Exp
 if contains(Setting.mode,"Exp")
     Setting.fExp = 1;
