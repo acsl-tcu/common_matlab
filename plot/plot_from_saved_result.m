@@ -56,18 +56,17 @@ settings.fcolor = 0; % default=1 -> フェーズごとの背景色あり
 % settings.target = ["p", "v", "q", "w", "input", "input2:4", "p1-p2"];
 % settings.target = ["p",  "input", "estimator.result.state.pL",{{"p", "r"},{"estimator.result.state.pL", "e"}}, "p1-p2"];
 % settings.target = {"p","q", "input", {"p", "estimator.result.state.pL"}, "estimator.result.state.mL","controller.result.theatx","controller.result.theatx","v"};
-settings.target = ["estimator.result.state.pT"];
+% settings.target = ["estimator.result.state.mL"];
 % settings.target = {"p","q","p1-p2", "input"};
 % settings.target = { "p", "estimator.result.state.pL"};
 % settings.target = ["p","q", "input"];
 % settings.target = ["p", "input", "inner_input", "p1-p2","estimator.result.state.pL","estimator.result.state.mL"]; %質量推定用 exp
-% settings.target = ["p", "v", "q", "w","input", "controller.result.nominal_input", "controller.result.delta_input", "p1-p2", "p1-p2-p3"];
-% settings.target = ["p", "controller.result.delta_input"];
-% settings.target = ["p", "v","p1-p2"];
+% settings.target = ["p", "v", "q", "w","input", "p1-p2", "p1-p2-p3"];
 % settings.target = ["p1-p2",];
 % settings.target = "controller.result.xd";
-% "controller.result.nominal_input","controller.result.delta_input"
-% settings.target = ["input", "input2:4", "controller.result.nominal_input2:4", "controller.result.delta_input2:4"];
+% settings.target = ["input", "input2:4"];
+settings.target = ["p"];
+settings.target = ["controller.result.norm","controller.result.normF","controller.result.cond","controller.result.rcond","controller.result.sigmin"];
 % プロットしたいグラフの情報                                        %
 % p: position    q: angle    v: velocity    w: angular velocity     %
 % input: controller input    inner_input1:4: transmitter input      %
@@ -103,6 +102,7 @@ end
 for i=1:length(settings.target)
     fcolor = settings.fcolor;
     tgt = settings.target{i};
+    ylabel = "";     % 前のターゲットの値を引き継がない
 
     if iscell(tgt)
         % ========== 複数フィールドを1つのfigureに重ねてプロットする ==========
@@ -127,7 +127,7 @@ for i=1:length(settings.target)
             chars(chars == "") = [];
             for cIdx = 1:numel(chars)
                 data = logger.data(1, parts(pIdx), chars(cIdx), "phase", settings.phase);
-                t = get_phase_time(logger, settings.phase, size(data,1));   % ★正しい時間軸を取得
+                t = get_phase_time(logger, settings.phase, size(data,1));   % 正しい時間軸を取得
                 plot(t, data(:,1), t, data(:,2), t, data(:,3), ...
                     'LineWidth', settings.linewidth)
                 plegend_part = set_legend("p", chars(cIdx));   % {$x$..,$y$..,$z$..} を再利用
@@ -158,7 +158,7 @@ for i=1:length(settings.target)
         ylim([y_min y_max])
 
     else
-        % ========== 元の単一フィールド用の処理（変更なし） ==========
+        % ========== 単一フィールド用の処理 ==========
         tstr = string(tgt);
         switch tstr
             case "p"
@@ -216,20 +216,13 @@ for i=1:length(settings.target)
                 att = "";
 
             otherwise
-                if contains(tstr, 'input')
-                    if contains(tstr, 'delta_input')
-                        if contains(tstr, '2:4'), ylabel = "Compensation torque input [Nm]";
-                        else                    , ylabel = "Compensation input [N] [Nm]"; end
-                    elseif contains(tstr, 'nominal_input')
-                        if contains(tstr, '2:4'), ylabel = "Nominal torque input [Nm]";
-                        else                    , ylabel = "Nominal input [N] [Nm]"; end
-                    else
-                        if contains(tstr, '2:4'), ylabel = "Torque input [Nm]";
-                        else                    , ylabel = "Input [N] [Nm]"; end
-                    end
+                if contains(tstr, 'input')   % 知らない"input"用
+                    if contains(tstr, '2:4'), ylabel = "Torque input [Nm]";
+                    else                    , ylabel = "Input [N] [Nm]"; end
                     tmp = "";
                     att = "";
                 else
+                    ylabel = tstr;
                     tmp = settings.attribute;
                     att = select_attribute(tstr, tmp);
                 end
@@ -338,7 +331,7 @@ for i=1:length(settings.target)
         end
     end
 
-    % ========== 共通フッター（元のまま：タイトル・凡例位置・保存） ==========
+    % ========== 共通フッター（タイトル・凡例位置・保存） ==========
     if ftitle == 0
         set(ax.Title, 'String', [])
     end
@@ -424,8 +417,8 @@ end
 
 function att = select_attribute(target, attribute)
 text = cell(1, 4);
-text{1} = ['\n<キーボードで「', char(target), '」用の値の種類を入力>\n'];%'\n<Keybord input attribute for [', char(target), ']>\n',
-text{2} = ['   {', char(strjoin(attribute, "")), '}が使えます  '];%'You can use {', char(strjoin(attribute, "")), '}\n
+text{1} = ['\n<キーボードで「', char(target), '」用の値の種類を入力>\n'];
+text{2} = ['   {', char(strjoin(attribute, "")), '}が使えます  '];
 if length(attribute) == 4
     text{3} = ['例）', char(attribute(1)), ', ', [char(attribute(1)), char(attribute(2))], ...
         ', ', [char(attribute(1)), char(attribute(2)), char(attribute(3))],...
@@ -500,29 +493,6 @@ switch target
         legend{4} = "$u_{yaw}$";
     otherwise
         for i=1:legend_num, legend{i} = string(i); end % 例外が入ってきたら適当に入れる
-        if contains(target, 'delta_input') % MEC用
-            if contains(target, '2:4')
-                legend{1} = "$\Delta u_{roll}$";
-                legend{2} = "$\Delta u_{pitch}$";
-                legend{3} = "$\Delta u_{yaw}$";
-            else
-                legend{1} = "$\Delta u_{thrust}$";
-                legend{2} = "$\Delta u_{roll}$";
-                legend{3} = "$\Delta u_{pitch}$";
-                legend{4} = "$\Delta u_{yaw}$";
-            end
-        elseif contains(target, 'nominal_input') % MECのノミナル入力用
-            if contains(target, '2:4')
-                legend{1} = "$u_{n,roll}$";
-                legend{2} = "$u_{n,pitch}$";
-                legend{3} = "$u_{n,yaw}$";
-            else
-                legend{1} = "$u_{n,thrust}$";
-                legend{2} = "$u_{n,roll}$";
-                legend{3} = "$u_{n,pitch}$";
-                legend{4} = "$u_{n,yaw}$";
-            end
-        end
 end
 end
 
