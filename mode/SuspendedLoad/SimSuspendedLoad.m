@@ -15,7 +15,7 @@ fprintf("表示物\nref:[px, py, pz]  est:[px, py, pz]  U:[T, tx, ty, tz]  mL\n\
 % drone plant setting
 agent = DRONE;
 agent.parameter = DRONE_PARAM_SUSPENDED_LOAD("DIATONE");
-agent.parameter.set("loadmass",0.14);%0.0968);%0.968
+agent.parameter.set("loadmass",0.1);%0.0968);%0.968
 agent.parameter.set("cableL",2.0);%0.0968);%0.968
 initial_state.q  = [0; 0; 0];
 initial_state.w  = [0; 0; 0];
@@ -60,8 +60,9 @@ agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",3.0,"
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"zd",-L,"te",3)); % zd = -Lとするのがミソ：l移行時のrefは牽引物用なので
 
 % agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
-% agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Hinf_Suspended_Load(dt,agent)));
-agent.controller.set_function_class("hlc_hinf_suspended", HLC_HINF_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
+% 1: H∞ / 0: LQR
+useHinf = 1; agent.controller.set_function_class("hlc_hinf_suspended", HLC_HINF_SUSPENDED_LOAD(agent, Controller_HL_Suspended_Load(dt,agent), useHinf));
+% agent.controller.set_function_class("hlc_notch_suspended",HLC_NOTCH_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
 
 agent.set_cha_allocation_for_all("sensor","motive");
 agent.set_cha_allocation_for_all("estimator",["ekf","loadstate"]);
@@ -80,7 +81,7 @@ LW = 2;%LineWidth
 % app.logger.plot({{1, "p", "er"},{1, "estimator.result.state.pL", "e"}},"ax",app.UIAxes,"phase","tfl");
 app.logger.plot({{1, "p", "r"},{1, "estimator.result.state.pL", "e"}},"ax",app.UIAxes,"phase","f", "Fontsize",FS, "Linewidth",LW);
 % 位置 1
-app.logger.plot({1, "p", "er"},"phase","tf",  "Fontsize",FS, "Linewidth",LW, "fig_num",11); % 位置: p_x,p_y,p_z
+% app.logger.plot({1, "p", "er"},"phase","tf",  "Fontsize",FS, "Linewidth",LW, "fig_num",11); % 位置: p_x,p_y,p_z
 % app.logger.plot({1, "q", "e"}, "phase","tfl", "Fontsize",FS, "Linewidth",LW, "fig_num",12); % 角度: θ_roll, θ_pitch, θ_yaw
 % app.logger.plot1({1, "p1-p2", "er"},"phase","f", "Fontsize",FS, "Linewidth",LW, "fig_num",13);
 % app.logger.plot({{1, "reference.result.state.xd1:3", ""},{1,"reference.result.state.xd5:7",""}},"phase","f",, "Fontsize",FS, "Linewidth",LW"fig_num",14);
@@ -92,6 +93,10 @@ app.logger.plot({1, "p", "er"},"phase","tf",  "Fontsize",FS, "Linewidth",LW, "fi
 
 % 入力 3
 % app.logger.plot({1, "input",""}, "phase","tf", "Fontsize",FS, "Linewidth",LW, "fig_num",31); % 制御入力: Thrust, roll, pitch, yaw
+app.logger.plot({{1, "controller.result.input_lqr",""}, {1, "controller.result.input_hinf",""}}, ...
+                "phase","tf", "Fontsize",FS, "Linewidth",LW, "fig_num",32);
+app.logger.plot({1, "controller.result.input_lqr",""}, ...
+                "phase","tf", "Fontsize",FS, "Linewidth",LW, "fig_num",33);
 
 % 質量 4
 % app.logger.plot({1, "state.mL", "e"},"phase","f", "fig_num",41);
