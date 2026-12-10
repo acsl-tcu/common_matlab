@@ -55,7 +55,7 @@ settings.fcolor = 0; % default=1 -> フェーズごとの背景色あり
 %%%%%%%%%%%%%%%%%%%%%%%% chose target %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % settings.target = ["p", "v", "q", "w", "input", "input2:4", "p1-p2"];
 % settings.target = ["p",  "input", "estimator.result.state.pL",{{"p", "r"},{"estimator.result.state.pL", "e"}}, "p1-p2"];
-% settings.target = {"p","q", "input", {"p", "estimator.result.state.pL"}, "estimator.result.state.mL","controller.result.theatx","controller.result.theatx","v"};
+settings.target = {"p","q", "input", {"p", "estimator.result.state.pL"}, "estimator.result.state.mL","controller.result.theatx","controller.result.theaty","v"};
 % settings.target = ["estimator.result.state.mL"];
 % settings.target = {"p","q","p1-p2", "input"};
 % settings.target = { "p", "estimator.result.state.pL"};
@@ -65,8 +65,8 @@ settings.fcolor = 0; % default=1 -> フェーズごとの背景色あり
 % settings.target = ["p1-p2",];
 % settings.target = "controller.result.xd";
 % settings.target = ["input", "input2:4"];
-settings.target = ["p"];
-settings.target = ["controller.result.norm","controller.result.normF","controller.result.cond","controller.result.rcond","controller.result.sigmin"];
+% settings.target = ["p"];
+% settings.target = ["controller.result.norm","controller.result.normF","controller.result.cond","controller.result.rcond","controller.result.sigmin"];
 % プロットしたいグラフの情報                                        %
 % p: position    q: angle    v: velocity    w: angular velocity     %
 % input: controller input    inner_input1:4: transmitter input      %

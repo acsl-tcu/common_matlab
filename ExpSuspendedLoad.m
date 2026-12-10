@@ -53,7 +53,7 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF_SuspendedLoad
 agent.estimator.set_function_class("loadstate", SUSPENDED_LOAD_STATE_MANAGER(agent,"td",10));
 
 L = agent.parameter.cableL;
-agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",15,"center",[0;0;1.1],"radius",[0.5,0.5,0]},6})); % hovering at(0,0,0)0
+agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",5,"center",[0;0;1.1],"radius",[1,0,0]},6})); % hovering at(0,0,0)0
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",25,"center",[0;0;1],"radius",[0.5,0.5,0.5]},6})); % saddle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_triangle",{"freq",15,"center",[0;0;1.5],"radius",[1,1,0]},6})); % triangle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_p2p_back_and_forth",{"p0",[-0.5;0;1.5], "p1",[1;0;1.5], "t_go",5.0, "t_hold",5.0, "t_back",5.0},6})); %P2P
@@ -61,9 +61,11 @@ agent.reference.set_function_class("sload", SUSPENDED_LOAD_REF_ADJUST(agent));
 agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",1.1,"te",5));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"zd",agent.estimator.result.state.p(3)-L,"te",10)); % zd = -Lとするのがミソ
 
-agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
-% agent.controller.set_function_class("hlc_hinf_suspended", HLC_HINF_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
+% agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
+% 1: H∞ / 0: LQR
+useHinf = 1; agent.controller.set_function_class("hlc_hinf_suspended", HLC_HINF_SUSPENDED_LOAD(agent, Controller_HL_Suspended_Load(dt,agent), useHinf));
 % agent.controller.set_function_class("hl",HLC(agent,Controller_HL(dt)));
+
 agent.input_transform.set_function_class("thrust2throttle", THRUST2THROTTLE_DRONE(agent, InputTransform_Thrust2Throttle_drone())); % 推力からスロットルに変換
 
 agent.set_cha_allocation_for_all("sensor",["motive","sload"]);
@@ -95,15 +97,15 @@ app.logger.plot({1, "q", "e"}, "phase","tfl", "Fontsize",FS, "Linewidth",LW, "fi
 % app.logger.plot({{1, "reference.result.state.xd9:11", ""},{1,"reference.result.state.xd13:15",""}},"phase",phase,"Fontsize",FS, "Linewidth",LW,"fig_num",16);
 
 % 速度，角速度 2
-% app.logger.plot({1, "estimator.result.state.wL", "e"}, "phase",phase,  "Fontsize",FS, "Linewidth",LW, "fig_num",21); % 角速度: ω_roll, ω_ptich, ω_yaw
+app.logger.plot({1, "estimator.result.state.wL", "e"}, "phase",phase,  "Fontsize",FS, "Linewidth",LW, "fig_num",21); % 角速度: ω_roll, ω_ptich, ω_yaw
 app.logger.plot({{1, "v1:2", "er"},{1,"estimator.result.state.vL1:2",""}}, "Fontsize",FS, "Linewidth",LW, "fig_num",22);% 速度: v_x, v_y, v_z
 
 % 入力 3
 app.logger.plot({1, "input",""}, "phase",phase, "Fontsize",FS, "Linewidth",LW, "fig_num",31); % 制御入力: Thrust, roll, pitch, yaw
 
 % 質量 4
-% app.logger.plot({1, "state.mL", "e"},"phase",phase, "fig_num",41);
-%app.logger.plot({1, "estimator.result.ekf_mL", ""},"phase","tfl", "Fontsize",FS, "Linewidth",LW, "fig_num",42);
+app.logger.plot({1, "state.mL", "e"},"phase",phase, "fig_num",41);
+% app.logger.plot({1, "estimator.result.ekf_mL", ""},"phase","tfl", "Fontsize",FS, "Linewidth",LW, "fig_num",42);
 
 % その他 5
 app.logger.plot({1, "estimator.result.state.pT", "e"},"phase",phase, "Fontsize",FS, "Linewidth",LW,"fig_num",51);
@@ -112,7 +114,7 @@ app.logger.plot({1, "controller.result.theaty", "e"},"phase",phase, "Fontsize",F
 % app.logger.plot({1, "controller.result.beta2", "e"}, "phase",phase, "Fontsize",FS, "Linewidth",LW);
 % app.logger.plot({1, "controller.result.input", "e"}, "phase",phase);
 
-
+ disp_rmse(app.logger, "f")
 
 % % app.logger.plot({{1,"p","re"},{1,"p","s",custom},{1, "estimator.result.state.pL", "e"}},"phase",phase ,"ax", app.UIAxes);
 % app.logger.plot({{1,"p","r"},{1, "estimator.result.state.pL", "e"}},"phase",phase ,"ax", app.UIAxes);
@@ -176,4 +178,22 @@ else
 end
 u = agent(idx).controller.result.input;
 v = sprintf("%c %.3f : R [%7.3f,%7.3f,%7.3f] : P [%7.3f,%7.3f,%7.3f] : U [%7.3f,%7.3f,%7.3f,%7.3f] : mL %7.3f",agent(idx).cha, time.t, xd(1:3)', p', u', mL);
+end
+function disp_rmse(logger, phase)
+% estimator と reference の position を取得（Nx3）
+p_est = logger.data(1,"estimator.result.state.pL","e","phase",phase);
+p_ref = logger.data(1,"p","r","phase",phase);
+% サイズチェック
+N = min(size(p_est,1), size(p_ref,1));
+p_est = p_est(1:N,:);
+p_ref = p_ref(1:N,:);
+diff = p_est - p_ref;
+RMSE_x = sqrt(mean(diff(:,1).^2));
+RMSE_y = sqrt(mean(diff(:,2).^2));
+RMSE_z = sqrt(mean(diff(:,3).^2));
+fprintf('\n===== Position RMSE (total time) =====\n');
+fprintf(' RMSE_x = %.6f [m]\n', RMSE_x);
+fprintf(' RMSE_y = %.6f [m]\n', RMSE_y);
+fprintf(' RMSE_z = %.6f [m]\n', RMSE_z);
+fprintf('=====================================\n\n');
 end
