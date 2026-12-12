@@ -6,6 +6,9 @@ function cfg = CBF_REAL_INIT(cbfId,hlcParam)
 %   cbfId = 2 : 3D attitude-dependent cable ellipsoid only, tauX/tauY adjusted
 %   cbfId = 3 : Liu-2026 CT-4 HOCBF, dynamic thrust extension + XY torques (Sim only)
 %
+%   cbfId = 4 : JOINT_ZOH_INVARIANCE_A (opt-in simulation)
+%   cbfId = 5 : JOINT_ZOH_INVARIANCE_D1 (opt-in simulation)
+%
 % 方式固有設定は各生成器フォルダの INIT、数式と実行処理は既存 SCHEMES が管理。
 % 01 uses analytic ZOH jets only; prior experimental HOCBF and joint filter
 % are NOT called. No dynamic thrust extension is used.
@@ -59,6 +62,7 @@ switch cbfId
     case 1, folder='HOCBF_ZOH_THRUST'; initName='CBF_REAL_ZOH_INIT';
     case 2, folder='XY'; initName='CBF_REAL_XY_INIT';
     case 3, folder='HOCBF_D2T_OBSTACLE_3D'; initName='CBF_REAL_D2T_INIT';
+    case {4,5}, folder='JOINT_ZOH_INVARIANCE'; initName='CBF_REAL_JOINT_ZOH_INVARIANCE_INIT';
     otherwise, error('CBFReal:UnknownCBF','Unknown cbfId=%d.',cbfId);
 end
 sourceDir=fullfile(generatorRoot,'REAL',folder);
@@ -66,6 +70,13 @@ commonDir=fullfile(generatorRoot,'COMMON');generatedDir=fullfile(sourceDir,'GENE
 assert(isfolder(sourceDir)&&isfolder(generatedDir),'CBFReal:NotGenerated','Missing scheme or GENERATED folder: %s',sourceDir);
 addpath(cbfDir,schemeDir,sourceDir,commonDir,generatedDir,'-begin');
 check_file(initName,sourceDir);cfg=feval(initName,cfg);
+if isfield(cfg,'jointZoh')
+    % Input box from the existing physical HLC source, once at initialization.
+    h=fileread(fullfile(classDir,'@HLC_SUSPENDED_LOAD_CBF_REAL','HLC_SUSPENDED_LOAD_CBF_REAL.m'));
+    cfg.jointZoh.inputLowerBound=readHlcInputBound(h,'low');cfg.jointZoh.inputUpperBound=readHlcInputBound(h,'high');
+    assert(all(cfg.jointZoh.inputLowerBound==[0;-1;-1;-1])&&all(cfg.jointZoh.inputUpperBound==[20;1;1;1]),'CBFJointZOH:DispatchBoundsMismatch');
+    cfg.jointZoh.hlcGains=struct('F1',hlcParam.F1,'F2',hlcParam.F2,'F3',hlcParam.F3,'F4',hlcParam.F4);
+end
 [~,fn]=fileparts(cfg.schemeFile);
 executeDir=schemeDir;if cfg.executeInSource,executeDir=sourceDir;end
 check_file(fn,executeDir);cfg.executeFcn=str2func(fn);
@@ -94,4 +105,9 @@ assert(isfile(wanted),'CBFReal:NotGenerated','Missing %s',wanted);
 a=strrep(char(found),'/',filesep);b=strrep(char(wanted),'/',filesep);
 if ispc,ok=strcmpi(a,b);else,ok=strcmp(a,b);end
 assert(ok,'CBFReal:PathShadowed','%s -> %s; expected %s',fn,found,wanted);
+end
+
+function inputBound=readHlcInputBound(sourceText,boundName)
+matchedTokens=regexp(sourceText,['(?m)^\s*' boundName '\s*=\s*\[([^\]]+)\]'],'tokens');
+assert(numel(matchedTokens)==1,'CBFJointZOH:InputBoundsSource');inputBound=sscanf(strrep(matchedTokens{1}{1},';',' '),'%f');assert(numel(inputBound)==4&&all(isfinite(inputBound)),'CBFJointZOH:InputBoundsSource');
 end

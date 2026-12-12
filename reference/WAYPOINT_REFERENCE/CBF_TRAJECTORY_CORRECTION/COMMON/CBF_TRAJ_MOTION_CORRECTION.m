@@ -60,7 +60,7 @@ if opts.preflight234
  opts.calibration234=prepareFlight234(a,hlc,folder);opts.calibration234.block236=block236;
 end
 opts.correctionMethod=char(methodName);
-opts=geometryOptions186(opts,hlc.cbfConfig,a.parameter.cableL,world);
+opts=configureTrajectoryGeometry(opts,hlc.cbfConfig,a.parameter.cableL,world);
 st=phaseInit151();blend=-expm1(-H/.15);
 end
 
@@ -692,14 +692,21 @@ label=sprintf('obstacle%d',j);if isfield(part,'obstacleName'),label=char(part.ob
 end
 
 
-function o=geometryOptions186(o,cfg,L,world)
-% Match the ID3 geometry descriptor exactly, using enabled CBF shapes only.
-P=struct('cableL',L);G=CBF_COMMON_GEOMETRY(P,struct());
-G.cableCenterFromLoad=.5;G.cableAxisShort=cfg.paperCableRadiusM;
+function o=configureTrajectoryGeometry(o,cfg,L,world)
+% Use the registered CBF geometry; preserve the legacy ID3 descriptor.
+P=struct('cableL',L);
+if isfield(cfg,'trajectoryGeometryProvider')&&strcmp(cfg.trajectoryGeometryProvider,'COMMON_JOINT_ZOH')
+ G=CBF_COMMON_GEOMETRY(P,cfg.jointZoh.geometryOptions);
+ f=struct('cableObstacleEnabled',true,'droneSphereEnabled',true,'loadSphereEnabled',true,'offset',0);
+ o.floor186=logical(G.includeGround);o.floorZ186=G.groundZ;
+else
+ G=CBF_COMMON_GEOMETRY(P,struct());
+ G.cableCenterFromLoad=.5;G.cableAxisShort=cfg.paperCableRadiusM;
 G.cableAxisLong=max(L/2+cfg.paperCableAxialMarginM,G.cableAxisShort);
 f=struct('cableObstacleEnabled',cfg.paperCableObstacleEnabled,'droneSphereEnabled',cfg.paperDroneSphereEnabled,'loadSphereEnabled',cfg.paperLoadSphereEnabled,'offset',cfg.paperLoadSphereOffsetM);
-o.shapes186=dtShapes178(P,G,f);assert(~isempty(o.shapes186),'CBFTraj:NoShapes','Trajectory correction check failed: NoShapes.');
 o.floor186=logical(cfg.paperGroundEnabled);o.floorZ186=cfg.paperGroundZ;
+end
+o.shapes186=dtShapes178(P,G,f);assert(~isempty(o.shapes186),'CBFTraj:NoShapes','Trajectory correction check failed: NoShapes.');
 if o.floor186
  assert(isfield(world,'ground')&&isstruct(world.ground)&&strcmp(world.ground.kind,'halfspace')&&norm(world.ground.normal(:)-[0;0;1])<1e-10,'CBFTraj:GroundInterface','Trajectory correction check failed: GroundInterface.');
  assert(abs(world.ground.point(3)-o.floorZ186)<1e-10,'CBFTraj:GroundZMismatch','Scene and CBF floor heights differ.');

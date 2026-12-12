@@ -105,7 +105,7 @@ hlcParam = Controller_HL_Suspended_Load(dt, agent);
 
 switch cbfMode
     case 0
-        realCBFId = 3; % 0=OFF, 1=ZOH joint, 2=XY cable, 3=discrete D2T ZOH full cable ellipsoid
+        realCBFId = 4; % 0=OFF, 1=ZOH joint, 2=XY cable, 3=existing ID3, 4=JOINT ZOH A, 5=JOINT ZOH D1
         hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent, hlcParam, realCBFId);
 
     case 1
@@ -176,9 +176,9 @@ agent.set_cha_allocation_for_all( ...
 %% 軌道修正器の初期化・登録（障害物・センサ生成後）
 if cbfMode == 0 && trajCorrectionEnabled
     if trajMethodInfo.modern
-        assert(realCBFId == 3 && abs(dt-.025)<1e-10, ...
+        assert(ismember(realCBFId,[3 4 5]) && abs(dt-.025)<1e-10, ...
             'CBFTraj:Provider', ...
-            '選択方式は実入力CBF ID3・25msに対応しています。');
+            '選択方式は実入力CBF ID3/4/5・25msに対応しています。');
     end
 
     % modeDir = fileparts(which('SimSuspendedLoadCBFTrajectoryIntegrated'));

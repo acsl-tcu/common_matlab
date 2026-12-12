@@ -9,8 +9,8 @@ cfg.correctionMethod=info.name;
 if ~isfield(cfg,'preflightFolder'),cfg.preflightFolder='';end
 cfg.preflightFolder=char(cfg.preflightFolder);
 if info.modern
-    assert(cfg.hlc.cbfConfig.cbfId==3&&abs(cfg.dt-.025)<1e-10, ...
-        'CBFTraj:Provider','Selected motion method requires real-input CBF ID3 and dt=0.025 s.');
+    assert((cfg.hlc.cbfConfig.cbfId==3||isfield(cfg.hlc.cbfConfig,'trajectoryGeometryProvider'))&&abs(cfg.dt-.025)<1e-10, ...
+        'CBFTraj:Provider','Selected motion method requires registered real-input CBF geometry and dt=0.025 s.');
     assert(isprop(cfg.waypointRef,'adaptiveProgress'),'CBFTraj:WaypointVersion','Missing waypoint clock setting.');
     cfg.waypointRef.adaptiveProgress=true; % wrapper holds next command at unity
     obj=CBF_TRAJ_MOTION_REFERENCE(agent,cfg);

@@ -32,7 +32,7 @@ classdef CBF_TRAJ_MOTION_REFERENCE < handle
                 assert(any(strcmp(pc.inputProfileKind,{'ZOH','QUADRATIC_THRUST'})),'CBFTraj:HoldKind','Unsupported physical hold: %s',pc.inputProfileKind);
                 obj.packetFcn=@CBF_TRAJ_PHYSICAL_PACKET;
             end
-            assert(cfg.cbfId==3,'CBFTraj:Provider','Motion correction requires the verified real-input ID3 geometry provider.');
+            assert(cfg.cbfId==3||(isfield(pc,'trajectoryGeometryProvider')&&strcmp(pc.trajectoryGeometryProvider,'COMMON_JOINT_ZOH')),'CBFTraj:Provider','Motion correction requires a registered real-input geometry provider.');
             assert(isempty(cfg.preflightFolder)||isfolder(cfg.preflightFolder),'CBFTraj:PreflightFolder','Preflight diagnostic folder is missing.');
             [obj.opts,obj.st,obj.blend]=CBF_TRAJ_MOTION_CORRECTION('init',agent,cfg.hlc,cfg.dt,cfg.world,cfg.preflightFolder,cfg.correctionMethod);
             obj.reset();
