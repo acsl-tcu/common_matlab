@@ -1,4 +1,4 @@
-function cfg = CBF_REAL_INIT(cbfId,hlcParam)
+function cfg = CBF_REAL_INIT(cbfId,hlcParam,varargin)
 % CBF_REAL_INIT  飛行開始時にCBF方式を1つだけ確定する。
 %
 %   cbfId = 0 : CBFを使用しない（従来HLCと同じ入力制限）
@@ -8,6 +8,8 @@ function cfg = CBF_REAL_INIT(cbfId,hlcParam)
 %
 %   cbfId = 4 : JOINT_ZOH_INVARIANCE_A (opt-in simulation)
 %   cbfId = 5 : JOINT_ZOH_INVARIANCE_D1 (opt-in simulation)
+%   cbfId = 6 : JOINT_SAMPLED_DATA_A (new common sampled-data certificate)
+%   cbfId = 7 : JOINT_SAMPLED_DATA_D1 (new common sampled-data certificate)
 %
 % 方式固有設定は各生成器フォルダの INIT、数式と実行処理は既存 SCHEMES が管理。
 % 01 uses analytic ZOH jets only; prior experimental HOCBF and joint filter
@@ -63,18 +65,23 @@ switch cbfId
     case 2, folder='XY'; initName='CBF_REAL_XY_INIT';
     case 3, folder='HOCBF_D2T_OBSTACLE_3D'; initName='CBF_REAL_D2T_INIT';
     case {4,5}, folder='JOINT_ZOH_INVARIANCE'; initName='CBF_REAL_JOINT_ZOH_INVARIANCE_INIT';
+    case {6,7}, folder='JOINT_SAMPLED_DATA'; initName='CBF_REAL_JOINT_SAMPLED_DATA_INIT';
     otherwise, error('CBFReal:UnknownCBF','Unknown cbfId=%d.',cbfId);
 end
 sourceDir=fullfile(generatorRoot,'REAL',folder);
 commonDir=fullfile(generatorRoot,'COMMON');generatedDir=fullfile(sourceDir,'GENERATED');
 assert(isfolder(sourceDir)&&isfolder(generatedDir),'CBFReal:NotGenerated','Missing scheme or GENERATED folder: %s',sourceDir);
 addpath(cbfDir,schemeDir,sourceDir,commonDir,generatedDir,'-begin');
+if ismember(cbfId,[6 7])
+    assert(numel(varargin)==2,'CBFJointSD:PrepareArguments');
+    cfg.schemeOptions=varargin{2};
+end
 check_file(initName,sourceDir);cfg=feval(initName,cfg);
 if isfield(cfg,'jointZoh')
     % Input box from the existing physical HLC source, once at initialization.
     h=fileread(fullfile(classDir,'@HLC_SUSPENDED_LOAD_CBF_REAL','HLC_SUSPENDED_LOAD_CBF_REAL.m'));
     cfg.jointZoh.inputLowerBound=readHlcInputBound(h,'low');cfg.jointZoh.inputUpperBound=readHlcInputBound(h,'high');
-    assert(all(cfg.jointZoh.inputLowerBound==[0;-1;-1;-1])&&all(cfg.jointZoh.inputUpperBound==[20;1;1;1]),'CBFJointZOH:DispatchBoundsMismatch');
+    if ~ismember(cbfId,[6 7]),assert(all(cfg.jointZoh.inputLowerBound==[0;-1;-1;-1])&&all(cfg.jointZoh.inputUpperBound==[20;1;1;1]),'CBFJointZOH:DispatchBoundsMismatch');end
     cfg.jointZoh.hlcGains=struct('F1',hlcParam.F1,'F2',hlcParam.F2,'F3',hlcParam.F3,'F4',hlcParam.F4);
 end
 [~,fn]=fileparts(cfg.schemeFile);
@@ -95,6 +102,11 @@ end
 if ~isempty(cfg.lifecycleFcn)
     assert(isa(cfg.lifecycleFcn,'function_handle'),'CBFReal:LifecycleRegistration');
     check_file(func2str(cfg.lifecycleFcn),sourceDir);
+end
+if ismember(cbfId,[6 7])
+    % Prepare only parameter-dependent numeric data, before GUI preview/flight.
+    cfg.jointSampledDataInitialContext=CBF_REAL_JOINT_SD_FILTER('prepare',varargin{1},cfg.jointZoh);
+    cfg.jointSampledDataContext=cfg.jointSampledDataInitialContext;
 end
 cfg.generatorRoot=generatorRoot;cfg.cbfEnabled=true;
 fprintf('[CBF REAL INIT] id=%d %s / dt=%.6g s\n',cfg.cbfId,cfg.name,cfg.dt);

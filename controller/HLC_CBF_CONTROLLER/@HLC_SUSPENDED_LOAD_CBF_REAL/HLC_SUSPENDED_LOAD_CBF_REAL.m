@@ -15,7 +15,7 @@ end
 
 methods
 
-    function obj = HLC_SUSPENDED_LOAD_CBF_REAL(self, param, cbfId)
+    function obj = HLC_SUSPENDED_LOAD_CBF_REAL(self, param, cbfId, varargin)
         obj.self = self;
         obj.param = param;
     
@@ -23,7 +23,13 @@ methods
             cbfId = 0;
         end
     
-        obj.cbfConfig = CBF_REAL_INIT(cbfId, param);
+        if ismember(cbfId,[6 7])
+            schemeOptions=struct();if ~isempty(varargin),schemeOptions=varargin{1};end
+            physicalParameters=[self.parameter.get(["mass", "jx", "jy", "jz", "gravity", "loadmass", "cableL"]), 0, 0];
+            obj.cbfConfig = CBF_REAL_INIT(cbfId,param,physicalParameters,schemeOptions);
+        else
+            obj.cbfConfig = CBF_REAL_INIT(cbfId, param);
+        end
         obj.result = struct();
         if ~isempty(obj.cbfConfig.lifecycleFcn)
             % Only methods with an application lifecycle install instance hooks.

@@ -33,7 +33,8 @@ G = struct( ...
     'trimCableWithBodySpheres', true, ...
     'obstacleOuterEta',        1.00, ... % retained for older generated HOCBF functions
     'groundZ',                 0.0, ...
-    'includeGround',           true);
+    'includeGround',           true, ...
+    'fullCableEllipsoid',       false);
 
 % User overrides (same convention as the original function).
 keys = fieldnames(options);
@@ -102,4 +103,20 @@ G.cableTrimDrone     = trimDrone;
 G.cableTrimLoad      = trimLoad;
 G.cableCoreLength    = coreLength;
 G.cableEnclosureRule = 'UNION_OF_ENDPOINT_SPHERES_AND_CORE_ELLIPSOID';
+% New sampled-data scheme only: same full cable enclosure as the analytic
+% rows. Guide receives an outer ellipsoid including clearance; physical
+% CBF keeps the physical radius and clearance separate.
+if G.fullCableEllipsoid
+    physicalLong=L/2+G.cableRadius;
+    physicalShort=sqrt(physicalLong*G.cableRadius);
+    if G.safetyMargin>0
+        inflation=G.safetyMargin/physicalShort;
+        G.cableAxisLong=sqrt((1+inflation)*physicalLong^2+(1+1/inflation)*G.safetyMargin^2);
+        G.cableAxisShort=sqrt((1+inflation)*physicalShort^2+(1+1/inflation)*G.safetyMargin^2);
+    else
+        G.cableAxisLong=physicalLong;G.cableAxisShort=physicalShort;
+    end
+    G.cableCenterFromLoad=.5;G.cableTrimDrone=0;G.cableTrimLoad=0;G.cableCoreLength=L;
+    G.cableEnclosureRule='FULL_CABLE_ELLIPSOID_WITH_CLEARANCE';
+end
 end

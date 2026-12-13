@@ -8,6 +8,10 @@ cbfMode = 0;    % 0: 実入力CBF
 %%-----CBF診断表示設定-------
 cbfDiagConsole = true;  % 実行中の表示
 cbfDiagGraphs  = true;  % 終了後のグラフ
+% 新方式は6=A, 7=D1。H01/H06は飛行前に選択。
+realCBFGeometryMode = 1;
+% 検知半径 [m]（CBF事前準備とセンサに共通の値）
+raSensorRadiusM = 5.0;
 %%-----軌道修正方式の設定-------
 % "NONE"                : 軌道修正なし（CBFは別設定）
 % "STALL_GUIDE"         : 従来方式（停滞誘導・適応的進行調整）
@@ -105,8 +109,14 @@ hlcParam = Controller_HL_Suspended_Load(dt, agent);
 
 switch cbfMode
     case 0
-        realCBFId = 4; % 0=OFF, 1=ZOH joint, 2=XY cable, 3=existing ID3, 4=JOINT ZOH A, 5=JOINT ZOH D1
-        hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent, hlcParam, realCBFId);
+        realCBFId = 7; % 0=OFF, 1=ZOH joint, 2=XY cable, 3=existing ID3, 4=JOINT ZOH A, 5=JOINT ZOH D1
+        % 6=JOINT SAMPLED DATA A, 7=JOINT SAMPLED DATA D1 (REV063)
+        if ismember(realCBFId,[6 7])
+            jointSampledDataOptions=struct('geometryMode',realCBFGeometryMode,'sensorRadiusM',raSensorRadiusM);
+            hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent,hlcParam,realCBFId,jointSampledDataOptions);
+        else
+            hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent, hlcParam, realCBFId);
+        end
 
     case 1
         hlc = HLC_SUSPENDED_LOAD_CBF_VIRTUAL(agent, hlcParam);
@@ -160,7 +170,7 @@ worldObstacles = DRONE_OBSTACLES( ...
 % ============================================================
 
 % 検知半径 [m]
-raSensorRadiusM = 5.0;
+% raSensorRadiusMはCBF事前準備との共通設定として上で指定。
 
 % センサ設定
 raSensorCfg = ra_sim_sensor_config(raSensorRadiusM);
@@ -176,9 +186,9 @@ agent.set_cha_allocation_for_all( ...
 %% 軌道修正器の初期化・登録（障害物・センサ生成後）
 if cbfMode == 0 && trajCorrectionEnabled
     if trajMethodInfo.modern
-        assert(ismember(realCBFId,[3 4 5]) && abs(dt-.025)<1e-10, ...
+        assert(ismember(realCBFId,[3 4 5 6 7]) && abs(dt-.025)<1e-10, ...
             'CBFTraj:Provider', ...
-            '選択方式は実入力CBF ID3/4/5・25msに対応しています。');
+            '選択方式は実入力CBF ID3/4/5/6/7・25msに対応しています。');
     end
 
     % modeDir = fileparts(which('SimSuspendedLoadCBFTrajectoryIntegrated'));
