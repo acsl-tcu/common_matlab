@@ -26,7 +26,7 @@ methods
         if ismember(cbfId,[6 7])
             schemeOptions=struct();if ~isempty(varargin),schemeOptions=varargin{1};end
             physicalParameters=[self.parameter.get(["mass", "jx", "jy", "jz", "gravity", "loadmass", "cableL"]), 0, 0];
-            obj.cbfConfig = CBF_REAL_INIT(cbfId,param,physicalParameters,schemeOptions);
+            obj.cbfConfig = CBF_REAL_INIT(cbfId,param,physicalParameters,schemeOptions,self);
         else
             obj.cbfConfig = CBF_REAL_INIT(cbfId, param);
         end

@@ -7,9 +7,18 @@ switch char(action)
  case 'prepare',varargout={prepareFilter(varargin{:})};
  case 'step',[varargout{1:3}]=filterStep(varargin{:});
  case 'runtime_regression',varargout={testExactRuntimeReuse(varargin{:})};
+ case 'direct_admission_regression',varargout={testDirectAdmission(varargin{:})};
+ case 'jump_regression',varargout={testTerminalJumpBounds(varargin{:})};
  case 'pair_regression',varargout={testPairedPlaneBatch()};
  case 'residual_regression',varargout={testSparseResidualBasis(varargin{:})};
+ case 'admission_batch_regression',varargout={testAdmissionTailReuse(varargin{:})};
  case 'audit_transition',varargout={auditCommittedTransition(varargin{:})};
+ case 'robust_terminal_membership',varargout={auditRobustTerminalMembership(varargin{:})};
+ case 'robust_terminal_hold',varargout={auditRobustTerminalHold(varargin{:})};
+ case 'unknown_mass_terminal',varargout={auditUnknownMassTerminal(varargin{:})};
+ case 'common_mass_terminal',varargout={commonMassTerminal(varargin{:})};
+ case 'common_mass_translation_information',varargout={commonMassTranslationInformation(varargin{:})};
+ case 'fixed_input_regression',varargout={fixedInputRegression(varargin{:})};
  otherwise,error('CBFJointSD:Action','Unknown action.');
 end
 end
@@ -44,10 +53,67 @@ C.obstacleSuccessorReservePreference=1e-3;
 C.terminalReserveError=[1e-3;1e-3;1e-3];
 if isfield(settings,'terminalReserveError'),C.terminalReserveError=settings.terminalReserveError(:);end
 validateattributes(C.terminalReserveError,{'numeric'},{'real','finite','nonnegative','numel',3});
+% Externally justified per-sample rigid translation/velocity jumps, NOT EKF covariance.
+% Zero retains the nominal certificate. Nonzero applies to terminal families only.
+C.terminalJumpBounds=zeros(2,1);
+if isfield(settings,'terminalJumpBounds'),C.terminalJumpBounds=double(settings.terminalJumpBounds(:));end
+validateattributes(C.terminalJumpBounds,{'numeric'},{'real','finite','nonnegative','numel',2});
 % Time allowance for OPTIONAL objective refinement only. Never skip the
 % final analytic gate; no worst-case execution-time guarantee is implied.
 C.optionalOptimizationBudgetSeconds=.8*C.H;
+C.reserveSelectionOutsideBudget=true; % historical default when old settings are replayed
+C.fixedInputProofRefinement=true;C.directTerminalAdmissionEnabled=false;
+for field={'fixedInputProofRefinement','directTerminalAdmissionEnabled'}
+ key=field{1};if isfield(settings,key),C.(key)=settings.(key);end
+ validateattributes(C.(key),{'logical'},{'scalar'});
+end
+if isfield(settings,'reserveSelectionOutsideBudget'),C.reserveSelectionOutsideBudget=settings.reserveSelectionOutsideBudget;end
+validateattributes(C.reserveSelectionOutsideBudget,{'logical'},{'scalar'});
+% Limit expensive objective improvements only after finding a fully feasible
+% incumbent. Restoration, admission and final analytic gate are not truncated.
+C.feasibleRefinementLimit=2;C.feasibleRefinementBudgetSeconds=.4*C.H;
+if isfield(settings,'feasibleRefinementLimit'),C.feasibleRefinementLimit=settings.feasibleRefinementLimit;end
+if isfield(settings,'feasibleRefinementBudgetSeconds'),C.feasibleRefinementBudgetSeconds=settings.feasibleRefinementBudgetSeconds;end
+validateattributes(C.feasibleRefinementLimit,{'numeric'},{'scalar','integer','>=',0,'<=',4});
+validateattributes(C.feasibleRefinementBudgetSeconds,{'numeric'},{'scalar','real','finite','nonnegative','<=',C.H});
+% Prewarm the generated coefficient DAG once on an analytic hover state,
+% outside the flight loop. No actual obstacle or desired trajectory is used.
+% Warm the COMPLETE lazy objective path, not just a single coefficient call.
+% Analytic synthetic configurations only; no sensor, trajectory or certificate
+% is used or advanced here. JIT warming is best effort, not a time theorem.
+warmupPasses=8;if isfield(settings,'runtimeWarmupPasses'),warmupPasses=settings.runtimeWarmupPasses;end
+validateattributes(warmupPasses,{'numeric'},{'scalar','integer','>=',0,'<=',32});
+if warmupPasses>0
+ if settings.inputSelectionMethod==4
+  warmNominal=[min(p.Tmax,max(p.Tmin,(p.m+p.ml)*p.g));zeros(3,1)];
+  warmE=struct('C',C,'raw',warmNominal,'up',warmNominal,'rawOK',true,'setupError','', ...
+   'center',[(p.Tmin+p.Tmax)/2;zeros(3,1)],'scale',[(p.Tmax-p.Tmin)/2;p.tauMax],'DOK',false);
+  for warmIndex=1:warmupPasses
+   % Nondegenerate synthetic states exercise arithmetic as well as the
+   % hover branch. The generated objective has no flight-state side effect.
+   angle=.01*sin(warmIndex);q=[sin(angle);0;-cos(angle)];w=[0;.02*cos(warmIndex);0];
+   warmState=zeros(24,1);warmState(4:6)=[angle;-angle;angle];warmState(10:12)=w;
+   warmState(13:15)=[0;0;3];warmState(19:21)=q;warmState(22:24)=w;
+   warmState(1:3)=warmState(13:15)-p.L*q;warmState(7:9)=-p.L*cross(w,q);
+   warmE.x=warmState;warmE.rr=zeros(4,7);warmE.rr(3,1)=3;warmE.rr(1,2)=angle;
+   warmE=prepareVirtualObjective(warmE);
+   assert(warmE.DOK&&all(isfinite(warmE.residualPolynomial(:))),'CBFJointSD:CoefficientPreflight','Generated residual objective preflight failed.');
+   [~,warmJacobian]=evaluateInputResidual(warmE,warmNominal);assert(all(isfinite(warmJacobian(:))),'CBFJointSD:CoefficientPreflight','Generated residual Jacobian preflight failed.');
+  end
+ end
+ % Exercise the same active-set solver on synthetic bounded strictly convex
+ % subproblems. No real input is selected, no flight context is modified.
+ for warmDimension=4:6
+  warmA=[eye(warmDimension);-eye(warmDimension)];warmB=.5*ones(2*warmDimension,1);
+  [warmQp,~,warmFlag]=quadprog(eye(warmDimension),-ones(warmDimension,1),warmA,warmB,[],[], ...
+   -ones(warmDimension,1),ones(warmDimension,1),zeros(warmDimension,1),C.qpOptions);
+  assert(warmFlag>0&&all(isfinite(warmQp)),'CBFJointSD:SolverPreflight','Active-set solver preflight failed.');
+ end
+end
 context=struct('C',C,'physicalParameters',physicalParameters,'observedKeys',{{}},'cycle',0,'mode',settings.inputSelectionMethod,'geometry',settings.geometryMode);
+if warmupPasses>0&&isfield(settings,'fullRuntimeWarmup')&&settings.fullRuntimeWarmup
+ warmRuntimePaths(context,settings);
+end
 end
 
 function [selectedInput,candidateContext,info]=filterStep(stateVector,nominalInput,physicalParameters,observedWorld,sensorReport,settings,previousContext,previousInput)
@@ -82,8 +148,11 @@ try
  % No persistent world map: union is only previous and current observations.
  allKeys=unique([previousContext.observedKeys,keys],'stable');[~,oldIDs]=ismember(previousContext.observedKeys,allKeys);[~,ids]=ismember(keys,allKeys);
  failureStage='CERTIFICATE_ADMISSION';
- admissionStart=tic;[C,O,~,admission]=updateObservedCertificate(C,x,rr,O,ids,oldIDs,previousContext.geometry);info.admissionMs=1000*toc(admissionStart);
+ admissionStart=tic;[C,O,~,admission]=updateObservedCertificate(C,x,rr,O,ids,oldIDs,previousContext.geometry,nominalInput);info.admissionMs=1000*toc(admissionStart);
  info.admissionAttempted=admission.attempt;info.admissionCertified=admission.ok;info.admissionStatus=admission.reason;
+ info.admissionDirectAttempted=admission.directAttempt;info.admissionDirectCertified=admission.directCertified;
+ info.admissionDirectMs=admission.directMs;info.admissionLibraryStatistics=admission.ranked53;
+ info.fixedInputProofRefinementEnabled=~isfield(C,'fixedInputProofRefinement')||C.fixedInputProofRefinement;
  if isfield(admission,'unobservedHoldAudit'),info.sensorSweepCertified=admission.unobservedHoldAudit(3)>=0;info.unseenHoldLowerBound=admission.unobservedHoldAudit(3);end
  if ~admission.ok,info.failureStage=failureStage;info.status=admission.reason;info.elapsedMs=1000*toc(clockStart);return;end
  % Reuse the current membership calculation in the input problem. If the
@@ -91,10 +160,14 @@ try
  % safe, one current-state certificate transaction may restore membership.
  % This is not a proof across an EKF jump and never ignores a negative row.
  membershipStart=tic;
- membership=readCurrentMembership(C,x,previousContext.geometry);
+ if isfield(admission,'terminalMembership')&&~isempty(admission.terminalMembership)
+  membership=admission.terminalMembership;
+ else
+  membership=readCurrentMembership(C,x,previousContext.geometry);
+ end
  info.previousMembershipValid=membership.valid;
  info.recertificationAttempted=false;info.recertificationCertified=false;
- if ~membership.valid&&~admission.attempt&&hasObstacleCertificate(C)&&~isempty(O)
+ if ~membership.valid&&~admission.attempt&&hasObstacleCertificate(C)&&~isempty(O)&&~any(terminalJumpBounds(C)>0)
   [physicalRows,~,~,physicalScale]=physicalBarrierValues(x,C,O,previousContext.geometry);
   if all(isfinite(physicalRows))&&all(physicalRows./physicalScale>=0)
    info.recertificationAttempted=true;
@@ -110,18 +183,46 @@ try
   end
  end
  info.membershipMs=1000*toc(membershipStart);info.currentCertificateMargins=membership.margins;
+ info.terminalJumpBounds=terminalJumpBounds(C);info.terminalJumpGuardActive=any(info.terminalJumpBounds>0);
+ info.terminalJumpConditionalOnly=info.terminalJumpGuardActive;
+ if info.terminalJumpGuardActive
+  info.proofScope=[info.proofScope,'; terminal rigid translation/velocity jump guard only (externally justified per-hold bounds, exact angular dynamics)'];
+ end
+ if info.terminalJumpGuardActive&&hasObstacleCertificate(C)&&C.angularCertificate.prefixIndex<=C.angularCertificate.obstacleCertificate.N
+  info.status='TRANSLATION_JUMP_PREFIX_UNSUPPORTED';info.failureStage='CERTIFICATE_ADMISSION';info.elapsedMs=1000*toc(clockStart);return;
+ end
  selectionStart=tic;
  externalNominal=struct('u',nominalInput,'ok',true,'err','','ms',0,'stage55',[NaN NaN]);
  task=struct('name','JOINT_SAMPLED_DATA','geo',previousContext.geometry,'idx',1:(5+3*numel(O)));
  failureStage='INPUT_PROBLEM_PREPARATION';
+ % A zero-cost exact nominal, already certified by the admission transaction,
+ % needs no new schedule proposals or optimization. Recheck physical rows as
+ % in solveJointSafetyInput; reuse only this tick's identical fixed certificate.
+ fast=false;info.admissionNominalGateReused=false;
+ if isfield(admission,'nominalGate')&&~isempty(admission.nominalGate)
+  [decision,summary,fast]=admittedNominalDecision(C,x,O,previousContext.geometry,nominalInput,membership,admission.nominalGate);
+ end
+ if ~fast
  problem=prepareCurrentInputProblem(C,x,previousInput,rr,O,'JOINT_SAMPLED_DATA',0,'CURRENT_SAMPLE',previousContext.mode,32,previousContext.geometry,externalNominal,membership);
+ % For a true-state comparison, change the constraint state only. D1's
+ % residual objective still uses the estimator's state and the selected model.
+ if isfield(settings,'objectiveStateVector')&&previousContext.mode==4
+  [problem.objectiveState,~]=reconstructState(double(settings.objectiveStateVector(:)),p);
+ end
  problem.runtimeClock=clockStart;
  failureStage='INPUT_OPTIMIZATION_AND_GATE';
  [decision,summary,~]=solveJointSafetyInput(problem,task,32,previousContext.mode,1);
+ else
+  info.admissionNominalGateReused=true;
+ end
  info.inputSelectionMs=1000*toc(selectionStart);info.status=summary{9};
  info.virtualObjectivePrepared=isfield(decision,'virtualObjectivePrepared')&&decision.virtualObjectivePrepared;
+ info.objectiveSkippedForBudget=isfield(decision,'objectiveSkippedForBudget')&&decision.objectiveSkippedForBudget;
  info.optionalRefinementStopped=isfield(decision,'optionalRefinementStopped')&&decision.optionalRefinementStopped;
  if isfield(decision,'optimizerStatistics'),info.optimizerStatistics=decision.optimizerStatistics;end
+ if isfield(decision,'reserveSelectionAttempted'),info.reserveSelectionAttempted=decision.reserveSelectionAttempted;info.reserveSelectionRequired=decision.reserveSelectionRequired;info.reserveSelectionMs=decision.reserveSelectionMs;info.reserveSelectionImproved=decision.reserveSelectionImproved;info.reserveSelectionChanged=decision.reserveSelectionChanged;end
+ info.residualSetupMs=decision.residualSetupMs;info.qpSolveMs=decision.qpSolveMs;info.qpMaxMs=decision.qpMaxMs;info.qpCalls=decision.qpCalls;info.feasibleRefinementCount=decision.feasibleRefinementCount;
+ if isfield(decision,'candidateCacheHits'),info.candidateCacheHits=decision.candidateCacheHits;end
  if ~strcmp(info.status,'SAMPLED_IN_K_WITNESS')||~isfield(decision,'u'),info.failureStage=failureStage;if isfield(decision,'verifyError'),info.errorDetail=decision.verifyError;elseif isfield(decision,'lastEvaluationError'),info.errorDetail=decision.lastEvaluationError;end;info.elapsedMs=1000*toc(clockStart);return;end
  failureStage='SELECTED_PHYSICAL_INPUT';
  selectedInput=decision.u(:);assert(all(isfinite(selectedInput))&&all(physicalInputMargins(selectedInput,p)>=0),'CBFJointSD:SelectedInput','The selected physical input is invalid or outside the input box.');
@@ -230,6 +331,7 @@ else
 end
 scale=.1*ones(size(B));if geo==2,scale(6:end)=1;end
 membership=struct('margins',B,'valid',ok&&all(isfinite(B))&&all(B./scale>=-1e-10),'seed',seed,'terminalPack',terminalPack);
+if any(terminalJumpBounds(C)>0),membership.valid=membership.valid&&all(B>=0);end
 end
 
 function E=prepareCurrentInputProblem(C,x,up,rr,obs,lab,ic,tag,mode,policy,geo,externalNominal,membership)
@@ -249,12 +351,17 @@ end
 end
 
 function E=prepareVirtualObjective(E)
-p=E.C.p;H=E.C.H;C=E.C;x=E.x;rr=E.rr;up=E.up;
+p=E.C.p;up=E.up;
  try
-  assert(E.rawOK,'Raw HLC unavailable');E.rt=CBF_REAL_JOINT_SD_HLC_RESIDUAL(x,E.raw,p,H,rr,C.gain{:});E.seed=min(E.center+E.scale,max(E.center-E.scale,E.raw));
+  assert(E.rawOK,'Raw HLC unavailable');E.seed=min(E.center+E.scale,max(E.center-E.scale,E.raw));
   if E.seed(1)<=p.Tmin,E.seed(1)=(p.Tmin+min(p.Tmax,max(p.Tmin,up(1))))/2;end
   if ~all(isfinite(E.seed))||E.seed(1)<=p.Tmin||E.seed(1)>p.Tmax,E.seed(1)=E.center(1);end
-  E.residualPolynomial=constructResidualPolynomial(E);[~,J]=evaluateInputResidual(E,E.seed);E.rs=max([sqrt(sum(J.^2,2)),abs(E.rt),1e-8*ones(4,1)],[],2);E.DOK=all(isfinite([E.rt;E.rs]));
+  % The coefficient DAG represents the SAME residual polynomial. Compute
+  % the nominal residual from that polynomial, not a second derivative DAG.
+  % The mathematical D1 objective/scaling is unchanged; roundoff can differ.
+  E.residualPolynomial=constructResidualPolynomial(E);
+  E.rt=evaluateInputResidual(E,E.raw);[~,J]=evaluateInputResidual(E,E.seed);
+  E.rs=max([sqrt(sum(J.^2,2)),abs(E.rt),1e-8*ones(4,1)],[],2);E.DOK=all(isfinite([E.rt;E.rs]));
  catch ME,E.setupError=[E.setupError,' joint:',ME.message];end
 end
 
@@ -269,7 +376,7 @@ if all(S.idx<=5),E.obs=[];end
 p=E.C.p;I=S.idx(:);[h,hd,~,sc]=physicalBarrierValues(E.x,E.C,E.obs,S.geo,I);h=h(I);hd=hd(I);sc=sc(I);
 inK=all(h./sc>=-1e-10)&&all(E.currentCertificateValid)&&all(E.currentCertificateMargins./sc>=-1e-10);
 outRate=any(abs(h./sc)<1e-9&hd./sc< -1e-8);
-row=cell(1,44);row(:)={NaN};row{9}='NOT_RUN';d=struct('inK',inK,'rawInput',E.raw,'previousInput',E.up,'virtualObjectivePrepared',false,'optionalRefinementStopped',false);margin=cell(0,17);bms=0;
+row=cell(1,44);row(:)={NaN};row{9}='NOT_RUN';d=struct('inK',inK,'rawInput',E.raw,'previousInput',E.up,'virtualObjectivePrepared',false,'optionalRefinementStopped',false,'residualSetupMs',0,'qpSolveMs',0,'qpMaxMs',0,'qpCalls',0,'feasibleRefinementCount',0);margin=cell(0,17);bms=0;
 if any(h./sc< -1e-9),row{9}='INITIAL_PHYSICAL_OUTSIDE';return;end
 if ~inK,row{9}='JOINT_INITIAL_SET_OUTSIDE';return;end
 if outRate,row{9}='BOUNDARY_OUTWARD_RATE_IMPOSSIBLE';return;end
@@ -291,6 +398,7 @@ end
 nd=numel(z0);ns=4;nv=4;ng=2*numel(I)+8;cache=[];cached=[];cachedCoordinates=zeros(nd,0);cachedEvaluations={};candidateCacheHits=0;boxProjectionOptimal=false;generatedJointProblem=pol==32&&usesGeneratedRows(E.C)&&ismember(mode,[1 4]);evals=0;bad=0;badReason='';best=[];bestU=[];bv=Inf;br=Inf;bc=Inf;ef=0;t=tic;optimizerStatistics=[0 0 0 0 0 0 0 0 0];
 sharedFeasibleOptimizer=generatedJointProblem&&isfield(E.C,'sharedOptimizerEnabled')&&E.C.sharedOptimizerEnabled&&solver==1;
 nominalResidualBasis=[];
+objectiveSkippedForBudget=false;
 % Always test raw nominal if coordinates can represent it. No clipping of objective.
 d.nominalInBounds=all(zref(1:4)>=lo4)&&all(zref(1:4)<=hi4);if d.nominalInBounds,[V,ok]=evaluateCandidate(zref,true);else,V=struct();ok=false;end;d.nominal=V;d.nominalOK=ok;d.zref=zref;if freeCertificateThrust&&d.nominalInBounds&& (isempty(best)||bv>1e-9)
  nominalProofCoordinate=zref;nominalProofCoordinate(5)=0;[V37,ok37]=evaluateCandidate(nominalProofCoordinate,true);if ok37&&~isempty(best)&&isequal(best,nominalProofCoordinate)&&bv<=1e-9,ok=true;end
@@ -325,8 +433,26 @@ elseif d.nominalInBounds&&~isempty(best)&&isequal(best(1:4),zref(1:4))&&(bv==0||
 else
  % All preceding evaluations used exact nominal coordinates for D1. Only
  % now is the nonzero residual objective needed. Preserve its original scaling.
+ % Test the existing certificate witness before the expensive D1 objective.
+ % This is the same four-input witness previously evaluated below. The exact
+ % row cache is reused; no additional candidate search or relaxed gate.
+ if mode==4&&sharedFeasibleOptimizer
+  [zw,wOK]=certificateInputSeed(E,mode,lo4,hi4);
+  if wOK
+   zw=expandProofCoordinate(zw);[vw,wOK]=evaluateCandidate(zw,false);
+   if wOK&&all(zw>=lo)&&all(zw<=hi)&&all(isfinite(vw.g))&&all(isfinite(vw.hm))&&all(vw.g>=0)&&all(vw.hm>=0)&&vw.inputMin>=0
+    proofOK=true;
+    if freeCertificateThrust,tw=decodeProofThrust(zw,vw.u0);proofOK=isfinite(tw)&&tw>0&&tw>=p.Tmin&&tw<=p.Tmax;end
+    if proofOK&&(feasibleRefinementBudgetReached(E)||optionalBudgetReached(E))
+     best=zw;bestU=vw.u0;bv=0;br=0;bc=NaN;z=best;ef=1;
+     objectiveSkippedForBudget=true;d.optionalRefinementStopped=true;
+    end
+   end
+  end
+ end
+ if ~objectiveSkippedForBudget
  if mode==4
-  E=prepareVirtualObjective(E);d.virtualObjectivePrepared=true;
+  residualClock=tic;E=prepareVirtualObjective(E);d.residualSetupMs=1000*toc(residualClock);d.virtualObjectivePrepared=true;
   if ~E.DOK,row{9}='INPUT_RESIDUAL_UNAVAILABLE';d.verifyError=E.setupError;return;end
   nominalResidualBasis=generatedResidualBasis(zref(1:4));
  end
@@ -338,11 +464,23 @@ else
  end
   op=E.C.qpOptions;
   maxit=4; % fixed bounded SQP budget; no second solver/policy after failure
+  feasibleRefinements=0;
   for it=1:maxit
-   if ~isempty(best)&&bv==0&&optionalBudgetReached(E),d.optionalRefinementStopped=true;break;end
+   if ~isempty(best)&&bv==0
+    if feasibleRefinements>=E.C.feasibleRefinementLimit||feasibleRefinementBudgetReached(E)||optionalBudgetReached(E)
+     d.optionalRefinementStopped=true;break;
+    end
+    feasibleRefinements=feasibleRefinements+1;d.feasibleRefinementCount=feasibleRefinements;
+   end
    optimizerStatistics(1)=optimizerStatistics(1)+1;
    [V,ok]=evaluateCandidate(z,true);if ~ok,ef=-8;break;end
-   rr=objectiveResidual(z);vg=qpRows(V,E,mode);sel=1:numel(vg);if pol==26&&numel(I)==3,sel=1:12;end;vg=vg(sel);J=zeros(numel(rr),numel(z));G=zeros(numel(vg),numel(z));good=true;
+   rr=objectiveResidual(z);vg=qpRows(V,E,mode);
+   % The eight actual-input margins are exactly 1+z_i and 1-z_i.
+   % The same inequalities are already imposed by lo-z <= dz <= hi-z.
+   % Remove only these redundant QP rows, never any physical/hold/successor
+   % row. The complete original gate still checks all eight input margins.
+   assert(numel(vg)==2*numel(I)+8,'CBFJointSD:QpRowLayout','Unexpected joint QP row layout.');
+   sel=[1:numel(I),numel(I)+9:numel(vg)];vg=vg(sel);J=zeros(numel(rr),numel(z));G=zeros(numel(vg),numel(z));good=true;
    try
     step=1e-5*ones(nd,1);step(z+step>hi)=-1e-5;
     UP=V.u0+diag(E.scale.*step(1:4));J=eye(4);
@@ -353,13 +491,19 @@ else
     else,GG=evaluateSafetyRows(E,S,pol,UP,ns);end;G=(GG(sel,:)-vg)./step';
    catch ME,good=false;badReason=getReport(ME,'extended','hyperlinks','off');end
    if ~good,ef=-8;break;end
+   % The gradient computation may itself have consumed the optional budget.
+   % Do not launch another QP when a fully certified incumbent is available.
+   if ~isempty(best)&&bv==0&&(optionalBudgetReached(E)||feasibleRefinementBudgetReached(E))
+    d.optionalRefinementStopped=true;break;
+   end
+   qpClock=tic;d.qpCalls=d.qpCalls+1;
    try
     if ismember(pol,[21 22 23 24 25 26 27 28 32])&&min(vg)<-1e-9
      % Elastic restoration is an INTERNAL search direction only. A signed
      % residual variable permits seeking a small interior margin. No slack
      % survives into the actual physical/terminal rows or output gate.
      % The linearized real input box remains hard even in restoration.
-     slackMask=ones(numel(vg),1);slackMask(numel(I)+(1:8))=0;
+     slackMask=ones(numel(vg),1); % actual input box remains hard via lo-z and hi-z
      [zz,~,ef]=quadprog(diag([1e-4*ones(1,nd),2]),[zeros(nd,1);1],[-G,-slackMask],vg,[],[],[lo-z;-1e-4],[hi-z;Inf],[zeros(nd,1);max(0,-min(vg))],op);
      if isempty(zz),dz=[];else,dz=zz(1:nd);end
     else
@@ -367,7 +511,13 @@ else
      if generatedJointProblem&&mode==4,cs50=max(norm(J(:,1:4),'fro'),1e-12);Jq=J/cs50;rq=rr/cs50;end
      [dz,~,ef]=quadprog(2*(Jq'*Jq)+1e-9*eye(numel(z)),2*Jq'*rq,-G,vg,[],[],lo-z,hi-z,zeros(numel(z),1),op);
     end
-   catch ME,d.solverError=ME.message;ef=-999;break;end
+   catch ME,qpMs=1000*toc(qpClock);d.qpSolveMs=d.qpSolveMs+qpMs;d.qpMaxMs=max(d.qpMaxMs,qpMs);d.solverError=ME.message;ef=-999;break;end
+   qpMs=1000*toc(qpClock);d.qpSolveMs=d.qpSolveMs+qpMs;d.qpMaxMs=max(d.qpMaxMs,qpMs);
+   % A solver call is not interruptible here. Avoid subsequent optional
+   % candidate work if it has consumed the budget. Final gate is mandatory.
+   if ~isempty(best)&&bv==0&&(optionalBudgetReached(E)||feasibleRefinementBudgetReached(E))
+    d.optionalRefinementStopped=true;break;
+   end
    if sharedFeasibleOptimizer&&~isempty(best)&&bv==0&&isequal(best,z)
     prev62=z;cost62=bc;
     if isempty(dz)||ef<=0||any(~isfinite(dz)),dz=[];optimizerStatistics(8)=optimizerStatistics(8)+1;end
@@ -385,7 +535,7 @@ else
     if ~isempty(dz),evaluateCandidate(prev62+dz,true);end
     if ~isequal(best,prev62),optimizerStatistics(2)=optimizerStatistics(2)+1;
     elseif optimizerStatistics(3)==0
-     if optionalBudgetReached(E),d.optionalRefinementStopped=true;else,evaluateFeasibleDescentBatch(Z62);end
+     if optionalBudgetReached(E)||feasibleRefinementBudgetReached(E),d.optionalRefinementStopped=true;else,evaluateFeasibleDescentBatch(Z62);end
     end
     if isequal(best,prev62),optimizerStatistics(7)=optimizerStatistics(7)+1;break;end
     optimizerStatistics(9)=optimizerStatistics(9)+max(0,cost62-bc);z=best;if norm(z-prev62,inf)<1e-7,break;end;continue;
@@ -396,7 +546,9 @@ else
    if isempty(best)||isequal(best,prev),break;end;z=best;
    if norm(dz,inf)<1e-7,break;end
   end
+ end % objective preparation/refinement is optional only with a strict witness
 end
+d.objectiveSkippedForBudget=objectiveSkippedForBudget;
 d.optimizerStatistics=optimizerStatistics;d.candidateCacheHits=candidateCacheHits;d.boxProjectionOptimal=boxProjectionOptimal;ms=1000*toc(t)+bms;row(31:34)={ms,NaN,ef,evals};row{41}=bad;d.lastEvaluationError=badReason;if isempty(best),row{9}='NO_VALID_CANDIDATE';return;end;z=best;
 % At an almost nominal optimizer result, test the exact raw input with the
 % same proof coordinate. Never infer nominal feasibility from a tolerance.
@@ -417,7 +569,7 @@ if d.nominalInBounds&&~isequal(z(1:4),zref(1:4))&&norm(z(1:4)-zref(1:4),inf)<=1e
   z=exactNominal;bestU=E.raw;
  end
 end
-bc=norm(objectiveResidual(z))^2;d.z=z;d.cost=bc;tt=tic;
+if objectiveSkippedForBudget,bc=NaN;else,bc=norm(objectiveResidual(z))^2;end;d.z=z;d.cost=bc;tt=tic;
 try
  U=bestU;
  if ~all(isfinite(U))||min(physicalInputMargins(U,p))<-1e-8,row{9}='OUT_OF_INPUT_BOX';d.u=U;row{32}=1000*toc(tt);return;end
@@ -433,15 +585,24 @@ try
  else,[go,ho]=evaluateSafetyRows(E,S,pol,U,nv);end
  % Secondary certificate selection at EXACTLY the already selected physical input.
  % The primary cost and four real input coordinates do not change.
- if generatedJointProblem&&freeCertificateThrust&&isfield(d,'nextCertificateThrust')&&(useProofThrustFloor||(isfield(d,'useDirectTerminal')&&d.useDirectTerminal))&&~optionalBudgetReached(E)
+ % A negative trial reserve must not be ignored merely because a wall-clock
+ % deadline for OPTIONAL cost improvement has elapsed. Same actual input,
+ % finite existing proof-thrust candidates, no new SQP or physical constraint.
+ d.reserveSelectionRequired=~isempty(d.terminalReserveScore)&&any(d.terminalReserveScore(:)<0);
+ d.reserveSelectionAttempted=false;d.reserveSelectionMs=0;d.reserveSelectionImproved=false;d.reserveSelectionChanged=false;
+ if (~isfield(E.C,'fixedInputProofRefinement')||E.C.fixedInputProofRefinement)&&generatedJointProblem&&freeCertificateThrust&&isfield(d,'nextCertificateThrust')&&(useProofThrustFloor||(isfield(d,'useDirectTerminal')&&d.useDirectTerminal))&&((d.reserveSelectionRequired&&E.C.reserveSelectionOutsideBudget)||~optionalBudgetReached(E))
+  reserveClock=tic;d.reserveSelectionAttempted=true;
   Et49=E;if ~useProofThrustFloor,Et49.terminalContext=E.directTerminalContext;end
   [tn49,g49,h49,sch49,a49,score49]=selectCertificateThrustAtFixedInput(Et49,U,d.nextCertificateThrust,go,ho,d.terminalReserveScore);d.proofThrustSelectionStatistics=a49;
   if tn49~=d.nextCertificateThrust
+   d.reserveSelectionImproved=~isempty(d.terminalReserveScore)&&~isempty(score49)&&min(score49(:))>min(d.terminalReserveScore(:));
    E.nextCertificateThrust=tn49;d.nextCertificateThrust=tn49;go=g49;ho=h49;d.terminalReserveScore=score49;
    if hasObstacleCertificate(E.C),E.nextPlaneSchedules=sch49;d.nextPlaneSchedules=sch49;end
    if useProofThrustFloor,z(5)=(tn49-memoizedProofThrustFloor(U))/E.scale(1);else,z(5)=(tn49-U(1))/E.scale(1);end
    d.z=z; % same primary coordinates; only auxiliary coordinate changed
+   d.reserveSelectionChanged=true;
   end
+  d.reserveSelectionMs=1000*toc(reserveClock);
  end
  d.minimumSuccessorRow=min(go);d.minimumHoldRow=minimumOrNaN(ho);gateOK=all(go>=-1e-8)&&all(ho>=-1e-9)&&min(physicalInputMargins(U,p))>=-1e-8;if sharedFeasibleOptimizer,gateOK=all(isfinite(go))&&all(isfinite(ho))&&all(go>=0)&&all(ho>=0)&&all(physicalInputMargins(U,p)>=0);end;row{32}=1000*toc(tt);
  % The online input selection ends here. Plant propagation and numerical audits are separate.
@@ -458,6 +619,9 @@ if ~isfinite(row{32}),row{32}=1000*toc(tt);end
   if isempty(Z),return;end
   tb50=tic;optimizerStatistics(3)=optimizerStatistics(3)+1;
   valid=all(isfinite(Z),1)&all(Z>=lo,1)&all(Z<=hi,1);Z=Z(:,valid);
+  % Coordinate directions and geometric backtracking can generate the same
+  % exact candidate. Preserve first occurrence and cost ordering.
+  if size(Z,2)>1,[~,keep]=unique(Z.','rows','stable');Z=Z(:,keep);end
   if isempty(Z),optimizerStatistics(6)=optimizerStatistics(6)+1000*toc(tb50);return;end
   % Exact same cost, vectorized polynomial evaluation. Remove candidates
   % which cannot improve the accepted cost before any safety computation.
@@ -468,10 +632,24 @@ if ~isfinite(row{32}),row{32}=1000*toc(tt);end
   if freeCertificateThrust,TT=decodeProofThrust(Z,UP);valid=valid&isfinite(TT)&TT>0&TT>=p.Tmin&TT<=p.Tmax;end
   Z=Z(:,valid);UP=UP(:,valid);cc=cc(valid);
   if isempty(Z),optimizerStatistics(6)=optimizerStatistics(6)+1000*toc(tb50);return;end
-  optimizerStatistics(4)=optimizerStatistics(4)+size(Z,2);evals=evals+size(Z,2);
   try
-   [gg,hh]=evaluateCandidateRows(Z,UP,nv);
-   good=all(isfinite(gg),1)&all(isfinite(hh),1)&all(gg>=0,1)&all(hh>=0,1);
+   % Reuse exact scalar evaluations from THIS optimization only. No
+   % rounded keys, no reuse across a state/geometry/certificate transaction.
+   cachedGood=false(1,size(Z,2));uncached=true(1,size(Z,2));
+   for candidateIndex=1:size(Z,2)
+    cacheIndex=find(all(cachedCoordinates==Z(:,candidateIndex),1),1);
+    if ~isempty(cacheIndex)
+     cv=cachedEvaluations{cacheIndex};uncached(candidateIndex)=false;
+     cachedGood(candidateIndex)=cv.ok&&all(isfinite(cv.g))&&all(isfinite(cv.hm))&&all(cv.g>=0)&&all(cv.hm>=0);
+     candidateCacheHits=candidateCacheHits+1;
+    end
+   end
+   good=cachedGood;
+   if any(uncached)
+    optimizerStatistics(4)=optimizerStatistics(4)+nnz(uncached);evals=evals+nnz(uncached);
+    [gg,hh]=evaluateCandidateRows(Z(:,uncached),UP(:,uncached),nv);
+    good(uncached)=all(isfinite(gg),1)&all(isfinite(hh),1)&all(gg>=0,1)&all(hh>=0,1);
+   end
    [~,ord]=sort(cc,'ascend');oldBest=best;
    for ii50=ord
     if ~good(ii50),continue;end
@@ -523,11 +701,14 @@ if ~isfinite(row{32}),row{32}=1000*toc(tt);end
   Ec=E;if freeCertificateThrust,Ec.nextCertificateThrust=decodeProofThrust(z,u);end
   [gg,hh]=evaluateSafetyRows(Ec,S,pol,u,n);
  end
- function [V,ok]=evaluateCandidate(z,track)
+ function z=expandProofCoordinate(z)
   if freeCertificateThrust&&numel(z)==4
    if useProofThrustFloor,u4=E.center+E.scale.*z;z5=max(0,(currentProofThrust-memoizedProofThrustFloor(u4))/E.scale(1));else,z5=(currentProofThrust-E.center(1)-E.scale(1)*z(1))/E.scale(1);end
    z=[z;z5];
   end
+ end
+ function [V,ok]=evaluateCandidate(z,track)
+  z=expandProofCoordinate(z);
   idx44=[];if generatedJointProblem&&~isempty(cachedCoordinates),idx44=find(all(cachedCoordinates==z,1),1);end
   if ~isempty(idx44),V=cachedEvaluations{idx44};ok=V.ok;candidateCacheHits=candidateCacheHits+1;
   elseif ~isempty(cache)&&isequal(z,cache),V=cached;ok=V.ok;candidateCacheHits=candidateCacheHits+1;else
@@ -549,7 +730,12 @@ if ~isfinite(row{32}),row{32}=1000*toc(tt);end
 end
 
 function reached=optionalBudgetReached(E)
-reached=isfield(E,'runtimeClock')&&toc(E.runtimeClock)>=E.C.optionalOptimizationBudgetSeconds;
+reached=~(isfield(E.C,'offlineFixedWorkReplay')&&E.C.offlineFixedWorkReplay)&&isfield(E,'runtimeClock')&&toc(E.runtimeClock)>=E.C.optionalOptimizationBudgetSeconds;
+end
+
+function reached=feasibleRefinementBudgetReached(E)
+% The elapsed-time budget is a voluntary work limit, never a WCET claim.
+reached=~(isfield(E.C,'offlineFixedWorkReplay')&&E.C.offlineFixedWorkReplay)&&isfield(E,'runtimeClock')&&toc(E.runtimeClock)>=E.C.feasibleRefinementBudgetSeconds;
 end
 
 function [h,hd,names,scale]=physicalBarrierValues(x,C,obs,geo,selected)
@@ -740,6 +926,19 @@ z=[repelem([-1,1,-.5,.5],[10,10,4,1]);A,A,A(:,1:4),A(:,1)];V=residualPolynomialB
 assert(rcond(V)>1e-5,'D polynomial basis ill-conditioned');
 D=struct('z',z,'V',V,'invV',V\eye(size(V,1)),'cond',cond(V),'center',[(p.Tmax+p.Tmin)/2;zeros(3,1)],'scale',[(p.Tmax-p.Tmin)/2;p.tauMax]);
 D.physicalNodes=D.center+D.scale.*D.z; % flight-constant interpolation nodes
+% Binomial affine change of basis: u=center+scale.*z. The torque center is
+% zero. The fixed 25 x 25 matrix maps physical monomials to normalized ones.
+% Retain interpolation only for the explicit offline regression.
+qExp=[0 0 0;eye(3);2*eye(3);1 1 0;1 0 1;0 1 1];
+exponents=[zeros(10,1),qExp;ones(10,1),qExp;2*ones(4,1),qExp(1:4,:);3,0,0,0];
+D.physicalToNormalized=zeros(25);
+for j=1:25
+ exponent=exponents(j,:);torqueScale=prod(D.scale(2:4).'.^exponent(2:4));
+ for k=0:exponent(1)
+  i=find(all(exponents==[k,exponent(2:4)],2),1);
+  D.physicalToNormalized(j,i)=nchoosek(exponent(1),k)*D.center(1)^(exponent(1)-k)*D.scale(1)^k*torqueScale;
+ end
+end
 end
 function [V,dV]=residualPolynomialBasis(z)
 % Exact sparse polynomial space of the current ZOH residual DAG.
@@ -754,8 +953,11 @@ if nargout>1
 end
 end
 function P=constructResidualPolynomial(E)
-D=E.C.residualInterpolation;U=D.physicalNodes;
-K=CBF_REAL_JOINT_SD_HLC_RESIDUAL(E.x,U,E.C.p,E.C.H,E.rr,E.C.gain{:});P=K*D.invV;assert(all(isfinite(P(:))),'D polynomial nonfinite');
+D=E.C.residualInterpolation;
+% Direct generated coefficients, no online interpolation or residual grid.
+x=E.x;if isfield(E,'objectiveState'),x=E.objectiveState;end
+K=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS(x,E.C.p,E.rr,E.C.gain{:});
+P=K*D.physicalToNormalized;assert(all(isfinite(P(:))),'D polynomial nonfinite');
 end
 
 function [r,J]=evaluateInputResidual(E,U)
@@ -1371,13 +1573,23 @@ if isfield(G,'active')&&G.active&&isfield(G,'hasPrefix')&&G.hasPrefix
   K.options{i}=opts;K.incumbent45{i}=inc;
  end
 end
+% Pack all planes per obstacle once for batched optimization evaluations.
+% Membership and the final scalar gate keep their original evaluation path.
+if propose
+ K.batchOptions=cell(size(K.options));
+ for i=1:numel(K.options),K.batchOptions{i}=packTerminalScheduleBatch(K.options{i});end
+end
 end
 function R=terminalEvalRot(e)
 a=e(1);b=e(2);c=e(3);R=[cos(c),-sin(c),0;sin(c),cos(c),0;0,0,1]*[cos(b),0,sin(b);0,1,0;-sin(b),0,cos(b)]*[1,0,0;0,cos(a),-sin(a);0,sin(a),cos(a)];
 end
 function P=terminalEvalPack(C,K,W,n)
 p=C.p;k=p.m*p.L/K.M;P.n=n;P.dot=max(-1,min(1,n'*K.b));P.az=acos(P.dot);P.aq=acos(max(-1,min(1,-n'*K.b)));az=acos(max(-1,min(1,-n(3))));th=deg2rad(p.cableDeg);P.lo0=cos(min(pi,az+th));P.hi0=cos(max(0,az-th));
-P.off=zeros(3,1);P.base=zeros(3,1);P.d=zeros(3,1);P.s=zeros(3,1);P.factor=ones(3,1);P.pos=n'*K.pG;P.v=n'*K.vG;P.grav=p.g*n(3);
+P.off=zeros(3,1);P.base=zeros(3,1);P.d=zeros(3,1);P.s=zeros(3,1);P.factor=ones(3,1);P.pos=n'*K.pG;
+% Effective velocity and acceleration: a per-tick translation jump is
+% paid once through H*v; velocity jumps through H*a. These are lower
+% bounds for the whole hold and the sampled endpoint, not physical forces.
+jump=terminalJumpBounds(C);P.v=n'*K.vG-jump(1)/K.H;P.grav=p.g*n(3)+jump(2)/K.H;
 if ~isempty(W),P.pos=n'*(K.pG-W.O.p);o=n'*W.O.Q*n;end
 for i=1:3
  g=C.parts(i);P.s(i)=g.s-k;P.base(i)=g.base(1,1);P.d(i)=g.d;
@@ -1524,6 +1736,18 @@ ho=zeros(3*no,N);ro=ho;reserveScore=[];reserveError=[];finalEvaluation=isfield(E
 if finalEvaluation&&isfield(E.C,'terminalReserveError')&&any(E.C.terminalReserveError>0),reserveError=E.C.terminalReserveError;reserveScore=-inf(3*no,N);end
 for i=1:no
  opts=K.options{i};ix=3*i-2:3*i;best=-inf(3,N);win=zeros(3,N);bestSensitivity=-inf(3,N);
+ % Packed trial rows include a single input with multiple schedules.
+ % Every final schedule/sensitivity evaluation retains the scalar path.
+ if nargout<=2&&numel(opts)>1&&~finalEvaluation&&isfield(K,'batchOptions')&& ...
+    (~isfield(E,'disablePackedTerminalBatch')||~E.disablePackedTerminalBatch)
+  [holdRows,successorRows]=packedTerminalScheduleGate(K.batchOptions{i},K,U(1,:),T,delta,sp,et,R48,holdCone48);
+  % Near a zero row, use the original scalar arithmetic for single-input
+  % trials too. This threshold selects arithmetic only; it never makes a
+  % negative row acceptable. Final full scalar gate remains mandatory.
+  if N>1||all(abs([holdRows(:);successorRows(:)])>1e-10)
+   ho(ix,:)=holdRows;ro(ix,:)=successorRows;continue;
+  end
+ end
  for j=1:numel(opts)
   S=opts{j};[hh,rr,sensitivity]=terminalEvalScheduleGate(S,K,U(1,:),T,delta,sp,en,et,R48,holdCone48,reserveError,finalEvaluation);
   % Maximize the minimum of the HOLD and SUCCESSOR rows for each part.
@@ -1567,6 +1791,85 @@ end
 
 
 % ===== REV041: certificate union and generated shape regression =====
+function B=packTerminalScheduleBatch(options)
+% State-local packing. The same fields are consumed by the scalar evaluator.
+B.paired=cellfun(@(S)S.pair42,options);
+B.tail=packTerminalPlanes(cellfun(@(S)S.tail,options,'UniformOutput',false));
+B.near=packTerminalPlanes(cellfun(@(S)S.near,options(B.paired),'UniformOutput',false));
+end
+
+function B=packTerminalPlanes(planes)
+B=struct();if isempty(planes),return;end
+P=[planes{:}];
+B.n=[P.n];B.dot=[P.dot].';B.az=[P.az].';B.aq=[P.aq].';B.lo0=[P.lo0].';B.hi0=[P.hi0].';
+B.pos=[P.pos].';B.v=[P.v].';B.grav=[P.grav].';
+B.off=[P.off];B.base=[P.base];B.d=[P.d];B.s=[P.s];B.factor=[P.factor];
+end
+
+function [hh,rr]=packedTerminalScheduleGate(B,K,U,T,delta,sp,et,R,holdCone)
+% Exact algebra of terminalEvalScheduleGate, stacked over schedules and
+% candidate inputs. A complete pair is chosen per part, not mixed rows.
+N=numel(U);M=numel(B.paired);H=K.H;rad=delta+K.G.D*sp;cone=rad+terminalEvalAngleE(et);
+[P0,P1,af,at,cap0]=packedTerminalPlaneData(B.tail,K,U,T,delta,sp,R,holdCone,cone);
+% Single-plane rows: same quadratic minimum, same terminal braking reserve.
+V=B.tail.v+zeros(1,N);v1=V+af*H;
+minimum=packedQuadraticMin(B.tail.pos+zeros(1,N),V,af,H);
+H3=reshape(minimum,1,M,N)-cap0;
+F3=packedBrake(P1,v1,at);A3=repmat(reshape(at/K.p.g,1,M,N),3,1,1);
+G3=min(F3/.1,A3);
+% The pair equations use the same vector root evaluator as the old batch.
+ix=find(B.paired);L=numel(ix);
+if L>0
+ [Q0,Q1,an,ant]=packedTerminalPlaneData(B.near,K,U,T,delta,sp,R,holdCone,cone);
+ Vn=B.near.v+zeros(1,N);vn1=Vn+an*H;
+ flat=@(A)reshape(repmat(reshape(A,1,L,N),3,1,1),1,[]);
+ H3(:,ix,:)=reshape(pairedPlaneHoldBound(Q0(:).',flat(Vn),flat(an),reshape(P0(:,ix,:),1,[]),flat(V(ix,:)),flat(af(ix,:)),H),3,L,N);
+ R3=reshape(pairedPlaneReserve(Q1(:).',flat(vn1),flat(ant),reshape(P1(:,ix,:),1,[]),flat(v1(ix,:)),flat(at(ix,:))),3,L,N);
+ G3(:,ix,:)=min(R3/.1,A3(:,ix,:));
+end
+val=min(H3/.1,G3);val(~isfinite(H3)|~isfinite(G3))=-Inf;
+[best,win]=max(val,[],2);win=reshape(win,3,N);best=reshape(best,3,N);
+linear=(1:3).'+3*(win-1)+3*M*(0:N-1);
+hh=reshape(H3(linear),3,N);rr=reshape(G3(linear),3,N);
+missing=best==-Inf;hh(missing)=-1e6;rr(missing)=-1e6;
+end
+
+function [h0,h1,ah,a,c0]=packedTerminalPlaneData(P,K,U,T,delta,sp,R,holdCone,cone)
+% Directional acceleration, support and endpoint bounds for all planes.
+N=numel(U);M=numel(P.dot);H=K.H;rad=delta+K.G.D*sp;
+proj0=P.dot.*cos(delta)-sqrt(max(0,1-P.dot.^2)).*sin(delta);proj0(P.az+delta>=pi)=-1;
+proj1=P.dot.*cos(rad)-sqrt(max(0,1-P.dot.^2)).*sin(rad);proj1(P.az+rad>=pi)=-1;
+ah=U./K.M.*proj0-P.grav;a=T./K.M.*proj1-P.grav;
+if ~isempty(R)
+ z=packedQuadraticMin(P.dot+zeros(1,N),P.n.'*R.d1+zeros(1,N),P.n.'*R.d2,H)-R.err;
+ z=max(-1,min(1,z));ah=max(ah,U./K.M.*z-P.grav);
+ e=max(-1,min(1,P.n.'*R.bhat-R.err));z=cos(min(pi,acos(e)+K.G.D*sp));
+ a=max(a,T./K.M.*z-P.grav);
+end
+c0=packedTerminalCap(P,holdCone,N);c1=packedTerminalCap(P,cone,N);
+h0=reshape(P.pos,1,M,1)-c0;
+h1=reshape(P.pos+P.v*H+.5*ah*H^2,1,M,N)-c1;
+end
+
+function c=packedTerminalCap(P,rad,N)
+M=numel(P.dot);angle=min(pi,max(0,rad));
+lo=max(P.lo0,cos(min(pi,P.aq+angle)));hi=min(P.hi0,cos(max(0,P.aq-angle)));
+bad=lo>hi;low=P.lo0+zeros(1,N);high=P.hi0+zeros(1,N);lo(bad)=low(bad);hi(bad)=high(bad);
+lo=reshape(lo,1,M,N);hi=reshape(hi,1,M,N);
+c=max(P.s.*lo+P.off+P.factor.*sqrt(P.base+P.d.*lo.^2),P.s.*hi+P.off+P.factor.*sqrt(P.base+P.d.*hi.^2))+1e-6;
+end
+
+function z=packedQuadraticMin(h,v,a,H)
+z=min(h,h+v.*H+.5*a.*H.^2);tr=zeros(size(a));ix=a>0;
+tr(ix)=min(H,max(0,-v(ix)./a(ix)));z=min(z,h+v.*tr+.5*a.*tr.^2);
+end
+
+function B=packedBrake(h,v,a)
+% Exact nonnegative acceleration convention of terminalEvalBrake.
+N=size(a,2);M=size(a,1);flatA=reshape(a,1,[]);flatV=reshape(v,1,[]);
+B=reshape(terminalEvalBrake(reshape(h,3,[]),flatV,flatA),3,M,N);
+end
+
 function z=asRow(z,N)
 if isscalar(z),z=repmat(z,1,N);else,assert(isvector(z)&&numel(z)==N,'REV041 candidate count mismatch');z=reshape(z,1,N);end
 end
@@ -1735,7 +2038,7 @@ if ~isfield(E,'legacyBounds48')||~E.legacyBounds48
 end
 % Clip only impossible (>Tmax) floors for numerical conditioning. Such
 % candidates still fail the unchanged hard Tstar box/angle/ground rows.
-T=max(p.Tmin,min(p.Tmax+2*E.scale(1),K.M*p.g./max(z,1e-12)));
+T=max(p.Tmin,min(p.Tmax+2*E.scale(1),K.M*P.grav./max(z,1e-12)));
 end
 function R=holdRotationEnvelope(K,U)
 % bdot=R(omega x e3); bddot=R(alpha x e3+omega x (omega x e3)).
@@ -1847,14 +2150,13 @@ if isfinite(g0)&&g0>=0
   end
   k=find(good,1,'first');
   if ~isempty(k)
-   T=Ts(k);g=gg(:,k);h=hh(:,k);sch=cell(size(ss,1),1);if ~isempty(sensitivity),score=sensitivity(:,k);end
-   for i=1:size(ss,1)
-    win=ss{i,1}(:,k);if any(win==0),continue;end
-    opts=Ec.terminalContext.options{i};leaf=cell(1,3);
-    for part=1:3,leaf{part}=opts{win(part)}.W;end
-    sch{i}=joinPartCertificates(leaf);
-   end
-   accepted=1;
+   % The winning proof column is rechecked at the same exact physical input.
+   % Commit only the scalar gate's own schedule and sensitivity.
+   Ec.nextCertificateThrust=Ts(k);[gs,hs,~,scs,rs]=evaluateTerminalCertificate('rows',Ec,U);
+   sameGate=all(isfinite(gs))&&all(isfinite(hs))&&all(gs>=0)&&all(hs>=0);
+   sameReserve=isempty(score)||(all(isfinite(rs(:)))&&~isempty(rs)&& ...
+      ((min(score(:))>=0&&min(rs(:))>=0)||(min(score(:))<0&&min(rs(:))>min(score(:)))));
+   if sameGate&&sameReserve,T=Ts(k);g=gs;h=hs;sch=scs;score=rs;accepted=1;end
   end
  end
 end
@@ -1874,8 +2176,8 @@ work=sqrt(max(0,e2+2*c*ur.*(.5*s*s*H^2+s*ur*H^3/3+ur.^2*H^4/12)));
 sp=min(old,min(s+H*ur,work));
 end
 
-function [P,ok]=extendCommonCertificate(x,C,obs,ids,oldID,geo,rr)
-P=C.angularCertificate.obstacleCertificate;ok=false;j=C.angularCertificate.prefixIndex;p=C.p;H=C.H;G=C.angularCertificate;
+function [P,ok,membership]=extendCommonCertificate(x,C,obs,ids,oldID,geo,rr)
+membership=[];P=C.angularCertificate.obstacleCertificate;ok=false;j=C.angularCertificate.prefixIndex;p=C.p;H=C.H;G=C.angularCertificate;
 [~,~,R,~,pg,vg]=centerOfMassState(x,C);[~,ix]=ismember(ids,oldID);
 if numel(P.sep)~=numel(oldID)||j<1||j>P.N+1,return;end
 oldSep=P.sep;P.sep=cell(1,numel(obs));P.O=obs;P.plane35=zeros(0,9);
@@ -1903,24 +2205,31 @@ else
  at=T/K.M*R(:,3)-p.g*[0;0;1];
  for i=find(ix(:).'==0)
   O=obs(i);r=pg-O.p;ns=[r,vg,at];if vg'*vg>1e-12,ns(:,end+1)=r-vg*(r'*vg/(vg'*vg));end
-  best=-Inf;Wbest=[];
-  for k=1:size(ns,2)
-   n=ns(:,k);if norm(n)<1e-9,continue;end;n=n/norm(n);
-   W=struct('n',n,'O',O,'ss',contactPlaneParameter(C,O,n),'geo',geo,'ticks39',0);
-   S=terminalEvalPackSchedule(C,K,W);[bi,ai]=terminalEvalReserve(S,K,T,rad,cone);b=min(bi);
-   if isfinite(b)&&b>=1e-6&&b>best,W.capEnd=terminalEvalCap(S.tail,cone);W.cap=zeros(3,0);W.Aend=ai;Wbest=W;best=b;end
-  end
+  [Wbest,best]=selectTerminalAdmissionPlane(C,K,O,geo,ns,T,rad,cone);
   if isempty(Wbest),return;end;P.sep{i}=Wbest;P.plane35(end+1,:)=[i,best,best,0,0,0,NaN,Wbest.Aend,Wbest.Aend];
  end
 end
 % All physical and obstacle rows are checked together, including the SAME
 % common witness for the next hold. Never accept independent per-row inputs.
-Ct=C;Ct.angularCertificate.obstacleCertificate=P;[B,valid,uw,meta]=generalCertificateMembership(x,Ct,j);
+Ct=C;Ct.angularCertificate.obstacleCertificate=P;
+K=[];
+if usesGeneratedRows(Ct)&&j>P.N
+ [B,valid,uw,meta,K]=terminalEvalMember(x,Ct);
+else
+ [B,valid,uw,meta]=generalCertificateMembership(x,Ct,j);
+end
 if ~valid||any(~isfinite(B))||any(B<0)||any(physicalInputMargins(uw,p)<0),return;end
 E=struct('C',Ct,'x',x,'rr',rr,'scale',[(p.Tmax-p.Tmin)/2;p.tauMax]);
+if ~isempty(K),E.terminalContext=K;end
 [g,h]=evaluateJointCertificateRows(E,uw);if any(~isfinite(g))||any(~isfinite(h))||any(g<0)||any(h<0),return;end
 P.B0=min(B(3:end));P.score=NaN; % no reference-score-based extension
 if ~isempty(meta),P.Aend=min(meta(:,3));end
+if ~isempty(K)
+ % Same state, planes, proof thrust and angular constants. Only display
+ % metadata in P was updated after the gate. Refresh the stored G record.
+ K.G.obstacleCertificate=P;K.G.T=P.T;
+ membership=struct('margins',B,'valid',valid,'seed',uw,'terminalPack',K);
+end
 ok=true;
 end
 
@@ -1984,11 +2293,15 @@ if z>=k,n=r;return;end
 w=r-z*v;nw=norm(w);if nw<=1e-10,return;end
 n=k*v+sqrt(max(0,1-k*k))*w/nw;n=n/norm(n);
 end
-function [B,parts62]=batchPlaneReserve(C,Q,O,R,axis,l,r,pg,vg,geo,n,j0)
+function [B,parts62,tailData]=batchPlaneReserve(C,Q,O,R,axis,l,r,pg,vg,geo,n,j0)
 % Same fixed-plane prefix reserve as evaluatePlaneCandidate/suffix. Rows are
 % separating directions, columns are hold intervals. The scalar final
 % evaluator and the common current membership gate remain mandatory.
-B=-inf(size(n,2),1);parts62=-inf(size(n,2),3);if isempty(n),return;end
+B=-inf(size(n,2),1);parts62=-inf(size(n,2),3);
+% Optional tail quantities of exactly the same prefix projection. Used only
+% to order pair candidates; a selected plane is reconstructed and certified.
+tailData=struct('position',nan(size(n,2),1),'velocity',nan(size(n,2),1),'acceleration',nan(size(n,2),1),'cap',nan(size(n,2),3));
+if isempty(n),return;end
 p=C.p;H=C.H;M=p.m+p.ml;k=p.m*p.L/M;tail=C.angularCertificate.D*Q.eEnd;
 if isstruct(axis),zz=max(-1,min(1,n'*Q.R(:,3,end)));rad=chordToAngle(Q.dEnd)+tail;aa=zz*cos(rad)-sqrt(max(0,1-zz.^2))*sin(rad);aa(acos(zz)+rad>=pi)=-1;aend=Q.T/M*aa-p.g*n(3,:)';else,aend=Q.T/M*(n'*Q.R(:,3,end)-Q.dEnd-tail)-p.g*n(3,:)';end;ix=find(isfinite(aend)&aend>1e-9);if isempty(ix),return;end
 n=n(:,ix);aend=aend(ix);np=size(n,2);N=Q.N;
@@ -2010,6 +2323,7 @@ if j0<=N
  mn=min(pp,pp+H*vv+.5*H^2*a);flag=a>0;tr=zeros(size(a));tr(flag)=min(H,max(0,-vv(flag)./a(flag)));mn=min(mn,pp+tr.*vv+.5*a.*tr.^2);
 else,pe=pos;ve=v;mn=zeros(np,0);end
 reserve=inf(np,1);pen=.5*min(ve,0).^2./aend;
+tailData.position(ix)=pe;tailData.velocity(ix)=ve;tailData.acceleration(ix)=aend;
 for i=1:3
  part=C.parts(i);rlo=part.base(1,1)+part.d*lo.^2;rhi=part.base(1,1)+part.d*hi.^2;
  if geo==1,ol=sqrt(rlo)+o0+p.clear;oh=sqrt(rhi)+o0+p.clear;
@@ -2018,6 +2332,7 @@ for i=1:3
   ol=sig*sqrt(((1-ss).*o+ss.*rlo)./(ss.*(1-ss)));oh=sig*sqrt(((1-ss).*o+ss.*rhi)./(ss.*(1-ss)));
  end
  cap=max((part.s-k)*lo+ol,(part.s-k)*hi+oh)+1e-6;
+ tailData.cap(ix,i)=cap(:,end);
  b=pe-cap(:,end)-pen;if j0<=N,b=min(b,min(mn-cap(:,j0:N),[],2));end;reserve=min(reserve,b);parts62(ix,i)=b;
 end
 parts62(~isfinite(parts62))=-Inf;reserve(~isfinite(reserve))=-Inf;B(ix)=reserve;
@@ -2046,8 +2361,8 @@ assert(numel(pos)==3&&isreal(pos)&&all(isfinite(pos(:)))&&isequal(size(Q),[3 3])
 Q=(Q+Q')/2;a=eig(Q);assert(all(a>0)&&~isempty(name),'Ellipsoid must be SPD and named');O=struct('Q',Q,'amin',sqrt(min(a)),'p',pos(:),'shift',0,'targetPart',0,'objectName',name);
 end
 
-function [C,obs,activeID,ev]=updateObservedCertificate(C,x,rr,obs,ids,activeID,geo)
-ev=struct('ok',true,'attempt',false,'changed',false,'reason','UNCHANGED','ms',0,'B0',NaN,'score',NaN,'N',0,'normalChange_deg',NaN,'plane35',zeros(0,9),'pruned44',0,'refreshSkipped44',false,'new53',false,'extendAttempt53',false,'extended53',false,'library53',false,'ranked53',[0 0 NaN NaN 0 0],'release49',[0 NaN NaN 0 0 0]);tt=tic;
+function [C,obs,activeID,ev]=updateObservedCertificate(C,x,rr,obs,ids,activeID,geo,nominalInput)
+ev=struct('ok',true,'attempt',false,'changed',false,'reason','UNCHANGED','ms',0,'B0',NaN,'score',NaN,'N',0,'normalChange_deg',NaN,'plane35',zeros(0,9),'pruned44',0,'refreshSkipped44',false,'new53',false,'extendAttempt53',false,'extended53',false,'library53',false,'ranked53',[0 0 NaN NaN 0 0],'release49',[0 NaN NaN 0 0 0],'directAttempt',false,'directCertified',false,'directMs',0);tt=tic;
 if isfield(C,'sharedOptimizerEnabled')&&C.sharedOptimizerEnabled
  [env62,travel62,lb62]=unobservedHoldBound(C,x);ev.unobservedHoldAudit=[env62,travel62,lb62];
  if ~isfinite(lb62)||lb62<0,ev.ok=false;ev.reason='UNSEEN_HOLD_UNCERTIFIED';ev.ms=1000*toc(tt);return;end
@@ -2078,12 +2393,26 @@ end
 % Exactly one construction transaction on an added observation. Preserve
 % the incumbent witness if it extends; otherwise use the existing common
 % family ordered by its inexpensive current-reference score, first full pass.
-ev.attempt=true;phase=1;ok=false;P=[];
+ev.attempt=true;phase=1;ok=false;P=[];ev.terminalMembership=[];ev.nominalGate=[];
+% A ground-only terminal certificate already exists before the first
+% observation. Extend its SAME terminal family when a full common witness
+% and the current raw input both pass. This is a zero-prefix member of the
+% same certificate family, not a different controller or unchecked fallback.
+if ~old&&isfield(C,'directTerminalAdmissionEnabled')&&C.directTerminalAdmissionEnabled
+ directClock=tic;ev.directAttempt=true;
+ [P,ok,ev.terminalMembership,ev.nominalGate]=tryDirectTerminalAdmission(C,x,rr,obs,ids,geo,nominalInput);
+ ev.directMs=1000*toc(directClock);ev.directCertified=ok;
+ if ok,ev.reason='COMMON_TERMINAL_ADMISSION';end
+end
 if old
- ev.extendAttempt53=true;[P,ok]=extendCommonCertificate(x,C,obs,ids,oldID,geo,rr);
+ ev.extendAttempt53=true;[P,ok,ev.terminalMembership]=extendCommonCertificate(x,C,obs,ids,oldID,geo,rr);
  if ok,phase=C.angularCertificate.prefixIndex;ev.extended53=true;ev.reason='CURRENT_COMMON_CERTIFICATE_EXTENDED';end
 end
 if ~ok
+ ev.terminalMembership=[];ev.nominalGate=[];
+ if any(terminalJumpBounds(C)>0)
+  ev.ok=false;ev.reason='TRANSLATION_JUMP_TERMINAL_ADMISSION_UNAVAILABLE';ev.ms=1000*toc(tt);return;
+ end
  ev.library53=true;[P,ok,why,ev.pruned44,ev.ranked53]=constructCommonCertificate(x,C,obs,geo,rr,Inf);
  ev.reason=why;
 end
@@ -2155,7 +2484,7 @@ function [Z,B,ok]=constructPartwiseSeparation(C,Q,O,R,axis,l,r,pg,vg,pp,vv,geo,r
 p=C.p;H=C.H;M=p.m+p.ml;at=Q.at;pts=pp-O.p;t=[.25,.5,1,1.5,2,3,4];pts=[pts,pp(:,end)-O.p+vv(:,end)*t+.5*at*t.^2];[~,ord]=sort(sum(pts.^2,1));ord=ord(1:min(5,numel(ord)));base=[pg-O.p,pts(:,ord),at,rr(1:3,2)];
 if norm(at)>1e-9,a=at/norm(at);pr=base(:,1)-a*(a'*base(:,1));base=[base,pr+.1*norm(pr)*a,pr+.4*norm(pr)*a,pr+norm(pr)*a];end
 nn=vecnorm(base,2,1);ns=base(:,nn>=1e-10)./nn(nn>=1e-10);Z=[];B=-Inf;ok=false;if isempty(ns),return;end
-[~,bs]=batchPlaneReserve(C,Q,O,R,axis,l,r,pg,vg,geo,ns,j0);leaf=cell(1,3);bm=-inf(3,1);cache=cell(1,size(ns,2));
+[~,bs,tailData]=batchPlaneReserve(C,Q,O,R,axis,l,r,pg,vg,geo,ns,j0);leaf=cell(1,3);bm=-inf(3,1);cache=cell(1,size(ns,2));
 for i=1:3
  [~,order]=sort(bs(:,i),'descend');
  for j=reshape(order,1,[])
@@ -2170,11 +2499,23 @@ for i=1:3
  if norm(n0)<1e-10,return;end;n0=n0/norm(n0);V=constructPlaneDirection(C,Q,O,R,axis,l,r,geo,n0);
  [bn,pn,vn]=prefixReserveFinitePrefix(n0'*(pg-O.p),n0'*vg,V,j0,H);
  if bn(i)<1e-6,return;end
- for j=1:size(ns,2)
-  W=direction(j);if W.Aend<=1e-9||norm(W.n-n0)<1e-5,continue;end
-  [~,pt,vt]=prefixReserveFinitePrefix(W.n'*(pg-O.p),W.n'*vg,W,j0,H);
-  b=min(bn(i),pairedPlaneReserve(pn-V.capEnd(i),vn,V.Aend,pt-W.capEnd(i),vt,W.Aend));
-  if isfinite(b)&&b>=1e-6&&b>bm(i),W.nearPlaneOptions=V;W.ticks39=0;leaf{i}=W;bm(i)=b;end
+ % The batch already computed tail position, velocity and shape support.
+ % Rank complete pair candidates without building every tail schedule.
+ % The finite library is unchanged. All positive-acceleration directions
+ % remain eligible, including roundoff-near-threshold directions; final
+ % membership and the common witness gate use the original scalar formulas.
+ eligible=1:size(ns,2); % even nonfinite batch scores remain eligible for scalar checking
+ if ~isempty(eligible)
+  count=numel(eligible);tailH=(tailData.position(eligible)-tailData.cap(eligible,i)).';
+  pairScore=min(bn(i),pairedPlaneReserve(repmat(pn-V.capEnd(i),1,count),repmat(vn,1,count),repmat(V.Aend,1,count),tailH,tailData.velocity(eligible).',tailData.acceleration(eligible).'));
+  pairScore(~isfinite(pairScore))=-Inf;
+  [~,order]=sort(pairScore,'descend');
+  for j=reshape(eligible(order),1,[])
+   W=direction(j);if W.Aend<=1e-9||norm(W.n-n0)<1e-5,continue;end
+   [~,pt,vt]=prefixReserveFinitePrefix(W.n'*(pg-O.p),W.n'*vg,W,j0,H);
+   b=min(bn(i),pairedPlaneReserve(pn-V.capEnd(i),vn,V.Aend,pt-W.capEnd(i),vt,W.Aend));
+   if isfinite(b)&&b>=1e-6,W.nearPlaneOptions=V;W.ticks39=0;leaf{i}=W;bm(i)=b;break;end
+  end
  end
  if isempty(leaf{i}),return;end
 end
@@ -2250,7 +2591,19 @@ for withObstacle=0:1
  E.terminalContext=fresh;[g,h,~,schedule]=terminalEvalRows(E,U);
  E.terminalContext=cached;[g2,h2,~,indices]=terminalEvalRows(E,U,true);
  [g3,h3]=terminalEvalRows(E,U);
- assert(isequaln(g,g2,g3)&&isequaln(h,h2,h3),'CBFJointSD:RowRegression','Runtime reuse changed a safety row.');
+ assert(isequaln(g,g2)&&isequaln(h,h2),'CBFJointSD:RowRegression','Runtime reuse changed a safety row.');
+ assertPackedTerminalParity(g,h,g3,h3);
+ % Include interior, boundary and infeasible candidates; preserve full gate.
+ Ureg=[U,[p.Tmin;p.tauMax],[p.Tmax;-p.tauMax],repmat([(p.m+p.ml)*p.g;zeros(3,1)],1,3)];
+ E.disablePackedTerminalBatch=true;[gold,hold]=terminalEvalRows(E,Ureg);E.disablePackedTerminalBatch=false;
+ [gnew,hnew]=terminalEvalRows(E,Ureg);assertPackedTerminalParity(gold,hold,gnew,hnew);
+ % Full scalar schedule path is unchanged even when packed search is enabled.
+ for candidateIndex=1:size(Ureg,2)
+  E.disablePackedTerminalBatch=true;[gs,hs]=terminalEvalRows(E,Ureg(:,candidateIndex));
+  E.disablePackedTerminalBatch=false;[gp,hp]=terminalEvalRows(E,Ureg(:,candidateIndex));
+  assertPackedTerminalParity(gs,hs,gp,hp);
+  assertPackedTerminalParity(gs,hs,gnew(:,candidateIndex),hnew(:,candidateIndex));
+ end
  E.rankTerminalReserve=true;[gr,hr,~,~,score]=terminalEvalRows(E,U);
  assert(isequal(all(g>=0,1)&all(h>=0,1),all(gr>=0,1)&all(hr>=0,1)),'CBFJointSD:ReserveRegression','Terminal sensitivity preference changed hard-gate feasibility.');
  if withObstacle,assert(isequal(size(score),[3,size(U,2)]),'CBFJointSD:ReserveRegression','Unexpected sensitivity score dimensions.');end
@@ -2264,6 +2617,15 @@ for withObstacle=0:1
  end
 end
 result=true;
+end
+
+
+function assertPackedTerminalParity(gold,hold,gnew,hnew)
+assert(isequal(size(gold),size(gnew))&&isequal(size(hold),size(hnew))&& ...
+ all(abs(gold(:)-gnew(:))<=1e-10*(1+abs(gold(:))))&& ...
+ all(abs(hold(:)-hnew(:))<=1e-10*(1+abs(hold(:))))&& ...
+ isequal(all(gold>=0,1)&all(hold>=0,1),all(gnew>=0,1)&all(hnew>=0,1)), ...
+ 'CBFJointSD:PackedRowRegression','Packed terminal search rows disagree with the original gate.');
 end
 
 
@@ -2399,19 +2761,35 @@ C=context.C;p=C.p;[x,~]=reconstructState(stateVector,p);rr=reshape(referenceJet,
 oldRng=rng;cleanup=onCleanup(@()rng(oldRng));rng(2540,'twister'); %#ok<NASGU>
 D=C.residualInterpolation;A=[zeros(3,1),eye(3),-eye(3),[1;1;0],[1;0;1],[0;1;1]];
 z40=[repelem([-1,-.5,.5,1],10);repmat(A,1,4)];V40=fullResidualBasisReference(z40);U40=D.center+D.scale.*z40;
-maxRelativeValueError=0;maxRelativeJacobianError=0;
+maxRelativeValueError=0;maxRelativeJacobianError=0;maxRelativeCoefficientError=0;directSeconds=0;interpolationSeconds=0;maxScaleError=0;maxObjectiveError=0;singleDagSeconds=0;oldDagSeconds=0;
 for j=1:80
  xt=x;xt(4:6)=.5*randn(3,1);xt(10:12)=2*randn(3,1);q=[.3*randn(2,1);-1];q=q/norm(q);w=randn(3,1);xt(19:21)=q;xt(22:24)=w-q*(q'*w);xt(13:18)=randn(6,1);rt=rr+randn(4,7);
- E=struct('C',C,'x',xt,'rr',rt,'center',D.center,'scale',D.scale);E.residualPolynomial=constructResidualPolynomial(E);
+ E=struct('C',C,'x',xt,'rr',rt,'center',D.center,'scale',D.scale);
+ clock=tic;E.residualPolynomial=constructResidualPolynomial(E);directSeconds=directSeconds+toc(clock);
+ clock=tic;P25=CBF_REAL_JOINT_SD_HLC_RESIDUAL(xt,D.physicalNodes,p,C.H,rt,C.gain{:})*D.invV;interpolationSeconds=interpolationSeconds+toc(clock);
+ coefficientError=max(abs(E.residualPolynomial-P25)./max(1,max(abs(P25),[],2)),[],'all');maxRelativeCoefficientError=max(maxRelativeCoefficientError,coefficientError);
  P40=CBF_REAL_JOINT_SD_HLC_RESIDUAL(xt,U40,p,C.H,rt,C.gain{:})/V40;
  Z=3*rand(4,12)-1.5;U=D.center+D.scale.*Z;
  direct=CBF_REAL_JOINT_SD_HLC_RESIDUAL(xt,U,p,C.H,rt,C.gain{:});r=evaluateResidualPolynomial(E,U);r40=P40*fullResidualBasisReference(Z);
  denom=max(1,max(abs(direct),[],2));err=max([abs(r-direct)./denom,abs(r-r40)./denom],[],'all');maxRelativeValueError=max(maxRelativeValueError,err);
  [~,J]=evaluateResidualPolynomial(E,U(:,1));[~,dV40]=fullResidualBasisReference(Z(:,1));J40=P40*dV40;
  eJ=max(abs(J-J40)./max(1,max(abs(J40),[],2)),[],'all');maxRelativeJacobianError=max(maxRelativeJacobianError,eJ);
+ % Same current state, nominal (including out-of-box cases), seed and
+ % candidate coordinates. Only residual scaling uses the direct DAG in old code.
+ E.raw=U(:,1);E.up=D.center;E.rawOK=true;E.setupError='';
+ clock=tic;Fnew=prepareVirtualObjective(E);singleDagSeconds=singleDagSeconds+toc(clock);assert(Fnew.DOK);
+ clock=tic;Fold=E;Fold.residualPolynomial=constructResidualPolynomial(E);
+ Fold.rt=CBF_REAL_JOINT_SD_HLC_RESIDUAL(xt,E.raw,p,C.H,rt,C.gain{:});
+ [~,Jold]=evaluateInputResidual(Fold,Fnew.seed);Fold.rs=max([sqrt(sum(Jold.^2,2)),abs(Fold.rt),1e-8*ones(4,1)],[],2);oldDagSeconds=oldDagSeconds+toc(clock);
+ maxScaleError=max(maxScaleError,max(abs(Fnew.rs-Fold.rs)./max(1e-8,Fold.rs)));
+ W=generatedResidualBasis(Z)-generatedResidualBasis(Z(:,1));
+ aa=sum(((Fnew.residualPolynomial*W)./Fnew.rs).^2,1);bb=sum(((Fold.residualPolynomial*W)./Fold.rs).^2,1);
+ maxObjectiveError=max(maxObjectiveError,max(abs(aa-bb)./max(1,abs(bb))));
+
 end
-assert(maxRelativeValueError<1e-9&&maxRelativeJacobianError<1e-9,'CBFJointSD:SparseResidualRegression','25-node basis disagrees with the direct residual or 40-node Jacobian.');
-result=struct('states',80,'inputEvaluations',960,'interpolationNodes',size(D.z,2),'conditionNumber',D.cond,'maxRelativeValueError',maxRelativeValueError,'maxRelativeJacobianError',maxRelativeJacobianError);
+assert(maxRelativeValueError<1e-9&&maxRelativeJacobianError<1e-9&&maxRelativeCoefficientError<1e-9,'CBFJointSD:SparseResidualRegression','Direct coefficients disagree with the direct residual, 25-node coefficients or 40-node Jacobian.');
+assert(maxScaleError<1e-8&&maxObjectiveError<1e-8,'CBFJointSD:SingleDagParity','D1 residual scale or objective changed beyond roundoff tolerance.');
+result=struct('states',80,'inputEvaluations',960,'onlineInterpolationNodes',0,'referenceInterpolationNodes',size(D.z,2),'conditionNumber',D.cond,'maxRelativeValueError',maxRelativeValueError,'maxRelativeJacobianError',maxRelativeJacobianError,'maxRelativeCoefficientError',maxRelativeCoefficientError,'directMeanMs',1000*directSeconds/80,'interpolationMeanMs',1000*interpolationSeconds/80,'singleDagMeanMs',1000*singleDagSeconds/80,'oldTwoDagMeanMs',1000*oldDagSeconds/80,'maxRelativeScaleError',maxScaleError,'maxRelativeObjectiveError',maxObjectiveError);
 end
 
 function [V,dV]=fullResidualBasisReference(z)
@@ -2424,4 +2802,640 @@ if nargout>1
  dQ=[n,n,n;o,n,n;n,o,n;n,n,o;2*a,n,n;n,2*b,n;n,n,2*c;b,a,n;c,n,a;n,c,b];
  for k=1:3,dV(:,k+1)=reshape(dQ(:,k)*L.',40,1);end
 end
+end
+
+function result=testAdmissionTailReuse(context,stateVector)
+% Offline: compare batch ranking quantities with original scalar schedules.
+% Uses synthetic geometry only, never during flight or for a safety claim.
+C=context.C;p=C.p;H=C.H;[x,~]=reconstructState(stateVector,p);
+[~,~,R,~,pg,vg]=centerOfMassState(x,C);vg=vg+[.2;-.3;.1];
+O=ellipsoidObstacle([2;1;4],[.7 .15 0;.15 .5 .1;0 .1 .9],'ADMISSION_BATCH_REGRESSION');
+ns=[0 .1 -.1 .15 -.15 .05 -.05 1 -1 0;0 -.1 .1 .08 -.08 .15 -.15 0 0 0;1 1 1 1 1 1 1 0 0 -1];ns=ns./vecnorm(ns,2,1);
+count=0;maxError=0;
+for dwell=[0 4]
+ for tilt=[0 .12]
+  bf=[sin(tilt);0;cos(tilt)];D=measuredRateAttitudePrefix(R,x(10:12),bf,p,H,dwell,1);
+  Q=struct('N',D.N,'T',min(p.Tmax,.8*p.Tmax),'R',D.Rall,'d',linspace(.0001,.0002,D.N+1),'dEnd',.0002,'eEnd',.0001,'coneAxis',-D.ba,'coneRadius',.05*ones(1,D.N+1));
+  Q.dEnd=Q.d(end);
+  for j0=unique([1,max(1,ceil(D.N/2)),D.N+1])
+   [~,~,tail]=batchPlaneReserve(C,Q,O,R,D.axis,D.l,D.r,pg,vg,context.geometry,ns,j0);
+   for j=1:size(ns,2)
+    W=constructPlaneDirection(C,Q,O,R,D.axis,D.l,D.r,context.geometry,ns(:,j));
+    if W.Aend<=1e-9,continue;end
+    [~,pe,ve]=prefixReserveFinitePrefix(W.n'*(pg-O.p),W.n'*vg,W,j0,H);
+    actual=[pe;ve;W.Aend;W.capEnd(:)];batched=[tail.position(j);tail.velocity(j);tail.acceleration(j);tail.cap(j,:).'];
+    e=max(abs(actual-batched));assert(all(isfinite(batched))&&e<1e-9*max(1,max(abs(actual))),'CBFJointSD:AdmissionBatchRegression','Batch tail quantities differ from scalar prefix schedule.');
+    count=count+1;maxError=max(maxError,e);
+   end
+  end
+ end
+end
+assert(count>0,'CBFJointSD:AdmissionBatchRegression','No admissible tail directions tested.');
+result=struct('geometry',context.geometry,'tailComparisons',count,'maxAbsoluteError',maxError);
+end
+
+
+function out=auditRobustTerminalMembership(stateVector,context,errorBounds)
+% Offline sufficient membership of an entire error set in the existing
+% terminal certificate, not a robust hold or recursive-feasibility theorem.
+% Bounds: ||delta pG|| [m], ||delta vG|| [m/s], angle(b,bhat) [rad],
+% angle(q,qhat) [rad], ||delta qdot|| [1/s], ||delta sqrt(J)*omega||.
+% All refer to the same physical parameters, static obstacles and proof T.
+validateattributes(errorBounds,{'numeric'},{'real','finite','nonnegative','vector','numel',6});
+e=double(errorBounds(:));C=context.C;[x,~]=reconstructState(stateVector(:),C.p);
+assert(~hasObstacleCertificate(C)||C.angularCertificate.prefixIndex>C.angularCertificate.obstacleCertificate.N, ...
+ 'CBFJointSD:RobustTerminalOnly','The robust membership test does not cover an attitude prefix.');
+[B0,ok0,~,~,K]=terminalEvalMember(x,C);T=K.T;p=K.p;G=K.G;
+% Bound cable energy by angle addition and the triangle inequality on qdot.
+s=K.s+e(6);d=G.D*s;beta=min(pi,K.beta+e(3));
+qdot=sqrt(max(0,K.qd2))+e(5);dotUpper=robustCableDotUpper(K,e);
+r=sqrt(max(0,1+dotUpper+p.m*p.L*qdot^2/(2*T)))+d/sqrt(2);
+cone=min(pi,e(3)+d+terminalEvalAngleE(r));rad=min(pi,e(3)+d);
+B=[deg2rad(p.bodyDeg)-beta-d;deg2rad(p.cableDeg)-beta-d-terminalEvalAngleE(r)];
+[h,v,a]=planeLower(K.ground);B=[B;terminalEvalBrake(h,v,a)];
+for i=1:numel(K.options)
+ bi=zeros(3,1);inc=K.incumbent45{i};
+ for j=unique(inc(:).')
+  S=K.options{i}{j};[h,v,a]=planeLower(S.tail);
+  if S.pair42
+   [hn,vn,an]=planeLower(S.near);
+   bb=reshape(pairedPlaneReserveScalar(hn(:).',repmat(vn,1,3),repmat(an,1,3),h(:).',repmat(v,1,3),repmat(a,1,3)),3,1);
+  else,bb=terminalEvalBrake(h,v,a);end
+  ix=inc==j;bi(ix)=bb(ix);
+ end
+ B=[B;bi]; %#ok<AGROW>
+end
+rateOK=s<=G.smax;
+if isfield(G,'terminalNormLimit'),rateOK=s<=G.terminalNormLimit&&all(abs(K.y)+e(6)<=G.terminalAxisLimits);end
+valid=T>0&&T>=p.Tmin&&T<=p.Tmax&&rateOK&&r<=sqrt(2)&&all(isfinite(B))&&all(B>=0);
+out=struct('nominalRows',B0,'nominalValid',ok0,'lowerRows',B,'robustMembershipSufficient',valid, ...
+ 'errorBounds',e,'energyUpper',r,'momentumUpper',s,'rateOK',rateOK,'proofThrust',T, ...
+ 'robustHoldCertified',false,'robustRecursiveFeasibilityCertified',false);
+ function [h,v,a]=planeLower(P)
+  h=P.pos-e(1)-terminalEvalCap(P,cone);v=P.v-e(2);a=terminalEvalAcc(P,T,K.M,rad);
+ end
+end
+
+function out=fixedInputRegression(stateVector,previousContext,referenceJet,nominalInput,previousInput,U,T)
+% OFFLINE only. Identical recorded current state, old certificate, current
+% reference and input/proof-thrust candidates; no SQP, timers or admission.
+% A fixed candidate comparison is NOT a closed-loop replay or a WCET test.
+C=previousContext.C;[x,~]=reconstructState(stateVector(:),C.p);geo=previousContext.geometry;
+O=[];if hasObstacleCertificate(C),O=C.angularCertificate.obstacleCertificate.O;end
+m=readCurrentMembership(C,x,geo);rr=reshape(referenceJet,4,7);
+external=struct('u',nominalInput(:),'ok',true,'err','');
+E=prepareCurrentInputProblem(C,x,previousInput(:),rr,O,'FIXED_INPUT_REPLAY',0,'OFFLINE',previousContext.mode,32,geo,external,m);
+S=struct('idx',1:(5+3*numel(O)),'geo',geo);
+if ~isempty(T),E.nextCertificateThrust=T;end
+clock=tic;[g,h]=evaluateSafetyRows(E,S,32,U,4);batchMs=1000*toc(clock);
+scalarG=zeros(size(g));scalarH=zeros(size(h));clock=tic;
+for k=1:size(U,2)
+ Ec=E;if ~isempty(T),Ec.nextCertificateThrust=T(min(k,numel(T)));end
+ [scalarG(:,k),scalarH(:,k)]=evaluateSafetyRows(Ec,S,32,U(:,k),4);
+end
+scalarMs=1000*toc(clock);
+out=struct('membership',m.margins,'membershipValid',m.valid,'g',g,'h',h,'scalarG',scalarG,'scalarH',scalarH, ...
+ 'feasible',all(isfinite(g),1)&all(isfinite(h),1)&all(g>=0,1)&all(h>=0,1), ...
+ 'scalarFeasible',all(isfinite(scalarG),1)&all(isfinite(scalarH),1)&all(scalarG>=0,1)&all(scalarH>=0,1), ...
+ 'batchMs',batchMs,'scalarMs',scalarMs);
+end
+
+
+function v=robustCableDotUpper(K,e)
+z=max(-1,min(1,K.q'*K.b));
+if e(3)+e(4)==0,v=z;else,v=cos(max(0,acos(z)-min(pi,e(3)+e(4))));end
+end
+
+function out=auditRobustTerminalHold(stateVector,appliedInput,chosenContext,errorBounds)
+% Offline common-input sufficient test for all initial states in the error
+% set. chosenContext contains the SELECTED terminal planes and proof thrust,
+% not an estimate of a future state. No future measured state is used.
+% No uncertain plant model, prefix, unseen-obstacle or delay theorem here.
+validateattributes(errorBounds,{'numeric'},{'real','finite','nonnegative','vector','numel',6});
+e=double(errorBounds(:));C=chosenContext.C;p=C.p;G=C.angularCertificate;H=C.H;
+assert(~hasObstacleCertificate(C)||G.prefixIndex>G.obstacleCertificate.N,'CBFJointSD:RobustTerminalOnly','Chosen certificate must be terminal.');
+U=double(appliedInput(:));assert(numel(U)==4&&all(isfinite(U))&&all(physicalInputMargins(U,p)>=0),'CBFJointSD:RobustInput','Actual input must satisfy its box.');
+[x,~]=reconstructState(stateVector(:),p);K=terminalEvalPrepare(struct('C',C,'x',x),false);T=K.T;
+assert(T>0&&T>=p.Tmin&&T<=p.Tmax,'CBFJointSD:RobustProofThrust','Proof thrust is invalid.');
+% ydot=a+g(y), y'*g(y)=0. For every initial y in the ball,
+% ||y(t)|| <= s+t*||a||. Integral of its square bounds gyro drift.
+s=K.s+e(6);a=U(2:4)./sqrt(p.J);ur=norm(a);I=H*(s*s+s*ur*H+(ur*H)^2/3);
+c=(max(p.J)-min(p.J))/(2*sqrt(prod(p.J)));ci=reshape(abs(p.J([2 3 1])-p.J([3 1 2])),3,1)/(2*sqrt(prod(p.J)));
+sp=min(s+H*ur,norm(K.y+H*a)+e(6)+c*I);
+ax=min(sp,abs(K.y+H*a)+e(6)+ci*I);
+delta=(s*H+.5*ur*H^2)/sqrt(min(p.J));
+qdot=sqrt(max(0,K.qd2))+e(5);r0=sqrt(max(0,1+robustCableDotUpper(K,e)+p.m*p.L*qdot^2/(2*T)));
+% Same energy comparison as the nominal theorem, now with upper bounds.
+en=successorCableEnergy(r0,delta,H,U(1),T,p);et=en+G.D*sp/sqrt(2);
+beta=min(pi,K.beta+e(3));bt=beta+delta+G.D*sp;
+radH=min(pi,e(3)+delta);radT=min(pi,e(3)+delta+G.D*sp);
+coneH=min(pi,radH+terminalEvalAngleE(en));coneT=min(pi,radT+terminalEvalAngleE(et));
+hold=[deg2rad(p.bodyDeg)-beta-delta;deg2rad(p.cableDeg)-beta-delta-terminalEvalAngleE(en)];
+succ=[deg2rad(p.bodyDeg)-bt;deg2rad(p.cableDeg)-bt-terminalEvalAngleE(et)];
+[hh,rr]=onePlane(K.ground);hold=[hold;hh];succ=[succ;rr];
+for i=1:numel(K.options)
+ inc=K.incumbent45{i};hi=zeros(3,1);ri=hi;
+ for j=unique(inc(:).')
+  S=K.options{i}{j};[hh,rr,h0,h1,v0,v1,ah,at]=onePlane(S.tail);
+  if S.pair42
+   [~,~,n0,n1,nv0,nv1,an,ant]=onePlane(S.near);
+   rep=@(z)repmat(z,1,3);
+   hh=reshape(pairedPlaneHoldBoundScalar(n0(:).',rep(nv0),rep(an),h0(:).',rep(v0),rep(ah),H),3,1);
+   rr=reshape(pairedPlaneReserveScalar(n1(:).',rep(nv1),rep(ant),h1(:).',rep(v1),rep(at)),3,1);
+  end
+  ix=inc==j;hi(ix)=hh(ix);ri(ix)=rr(ix);
+ end
+ hold=[hold;hi];succ=[succ;ri]; %#ok<AGROW>
+end
+rateOK=sp<=G.smax;if isfield(G,'terminalNormLimit'),rateOK=sp<=G.terminalNormLimit&&all(ax<=G.terminalAxisLimits);end
+valid=rateOK&&et<=sqrt(2)&&all(isfinite([hold;succ]))&&all(hold>=0)&&all(succ>=0);
+out=struct('holdRows',hold,'successorMembershipRows',succ,'commonInputSufficient',valid, ...
+ 'momentumUpper',sp,'momentumAxisUpper',ax,'energyUpper',et,'rateOK',rateOK,'errorBounds',e, ...
+ 'robustRecursiveFeasibilityCertified',false);
+ function [hh,rr,h0,h1,v0,v1,ah,at]=onePlane(P)
+  pos=P.pos-e(1);v0=P.v-e(2);
+  ah=terminalEvalAcc(P,U(1),K.M,radH);at=terminalEvalAcc(P,T,K.M,radT);
+  capH=terminalEvalCap(P,coneH);capT=terminalEvalCap(P,coneT);
+  h0=pos-capH;h1=pos+v0*H+.5*ah*H^2-capT;v1=v0+ah*H;
+  hh=terminalEvalQmin(pos,v0,ah,H)-capH;rr=terminalEvalBrake(h1,v1,at);
+ end
+end
+
+function out=auditUnknownMassTerminal(stateVector,U,context,massInterval,e)
+% Offline common-input sufficient test for the continuum of positive,
+% constant payload masses. e is the existing 6-vector of state radii,
+% with COM position/velocity expressed using the NOMINAL mass coordinate.
+% Known mQ,J,L,g, actual ZOH input, taut cable, no unmodelled disturbance.
+% No mass samples or true mass are used. Not a prefix, sensor or estimator
+% recursive-feasibility theorem. Exact arithmetic proof; no interval rounding.
+if nargin<5,e=zeros(6,1);end
+validateattributes(massInterval,{'numeric'},{'vector','numel',2,'positive','real','finite'});
+massInterval=double(massInterval(:));assert(massInterval(1)<=massInterval(2));
+validateattributes(e,{'numeric'},{'vector','numel',6,'nonnegative','real','finite'});e=double(e(:));
+C=context.C;p=C.p;G=C.angularCertificate;H=C.H;
+assert(~hasObstacleCertificate(C)||G.prefixIndex>G.obstacleCertificate.N,'CBFJointSD:MassTerminalOnly','Attitude prefix is not covered.');
+validateattributes(U,{'numeric'},{'vector','numel',4,'real','finite'});U=double(U(:));
+assert(all(physicalInputMargins(U,p)>=0),'CBFJointSD:MassInput','Input box violated.');
+[x,~]=reconstructState(stateVector(:),p);K=terminalEvalPrepare(struct('C',C,'x',x),false);T=K.T;
+assert(T>0&&T>=p.Tmin&&T<=p.Tmax,'CBFJointSD:MassProofThrust','Invalid proof thrust.');
+% q dynamics, rotational dynamics, angular witness and cable energy have
+% no mL dependence in the actual model. Only COM and shape offsets change.
+M=p.m+massInterval.';k=p.m*p.L./M;k0=p.m*p.L/K.M;dk=k0-k;
+q=K.q;qd=cross(x(22:24),q);qerr=2*sin(min(pi,e(4))/2);
+s=K.s+e(6);a=U(2:4)./sqrt(p.J);ur=norm(a);beta=min(pi,K.beta+e(3));
+d0=G.D*s;r0=sqrt(max(0,1+robustCableDotUpper(K,e)+p.m*p.L*(sqrt(max(0,K.qd2))+e(5))^2/(2*T)));
+rm=r0+d0/sqrt(2);radM=min(pi,e(3)+d0);coneM=min(pi,radM+terminalEvalAngleE(rm));
+% At zero state uncertainty retain the original tight angular/Taylor and
+% cable envelope (rather than introducing the older conservative audit).
+R=[];
+if all(e==0)
+ [sp,delta,ax]=axiswiseAngularEnvelope(K.y,a,H,G,min(p.J));
+ en=successorCableEnergy(r0,delta,H,U(1),T,p);
+ [en,coneH]=holdCableEnvelope(K,U(1),T,delta,en);
+ et=en+G.D*sp/sqrt(2);R=holdRotationEnvelope(K,U);
+ betaH=K.beta+delta;bt=min(betaH+G.D*sp,acos(endpointDirectionProjection(K.ground,R))+G.D*sp);
+ cableHold=K.beta+coneH;
+else
+ I=H*(s*s+s*ur*H+(ur*H)^2/3);
+ sp=min(s+H*ur,norm(K.y+H*a)+e(6)+G.terminalGyroNormConstant*I);
+ ax=min(sp,abs(K.y+H*a)+e(6)+G.terminalGyroAxisConstants*I);
+ delta=(s*H+.5*ur*H^2)/sqrt(min(p.J));
+ en=successorCableEnergy(r0,delta,H,U(1),T,p);et=en+G.D*sp/sqrt(2);
+ betaH=beta+delta;bt=betaH+G.D*sp;coneH=min(pi,e(3)+delta+terminalEvalAngleE(en));
+ cableHold=betaH+terminalEvalAngleE(en);
+end
+radH=min(pi,e(3)+delta);radT=min(pi,e(3)+delta+G.D*sp);coneT=min(pi,radT+terminalEvalAngleE(et));
+member=[deg2rad(p.bodyDeg)-beta-d0;deg2rad(p.cableDeg)-beta-d0-terminalEvalAngleE(rm)];
+hold=[deg2rad(p.bodyDeg)-betaH;deg2rad(p.cableDeg)-cableHold];
+succ=[deg2rad(p.bodyDeg)-bt;deg2rad(p.cableDeg)-bt-terminalEvalAngleE(et)];
+[mm,hh,ss]=oneSchedule(struct('tail',K.ground,'near',K.ground,'pair42',false));
+member=[member;mm];hold=[hold;hh];succ=[succ;ss];
+for i=1:numel(K.options)
+ inc=K.incumbent45{i};mi=zeros(3,1);hi=mi;si=mi;
+ for j=unique(inc(:).')
+  [mm,hh,ss]=oneSchedule(K.options{i}{j});ix=inc==j;mi(ix)=mm(ix);hi(ix)=hh(ix);si(ix)=ss(ix);
+ end
+ member=[member;mi];hold=[hold;hi];succ=[succ;si]; %#ok<AGROW>
+end
+rateM=s<=G.terminalNormLimit&&all(abs(K.y)+e(6)<=G.terminalAxisLimits);
+rateS=sp<=G.terminalNormLimit&&all(ax<=G.terminalAxisLimits);
+memberOK=rateM&&rm<=sqrt(2)&&all(isfinite(member))&&all(member>=0);
+holdOK=rateS&&et<=sqrt(2)&&all(isfinite([hold;succ]))&&all(hold>=0)&&all(succ>=0);
+% Exact-state witness is mass-independent; only claim membership in the
+% mathematical intersection. Model-wise successor membership does NOT
+% imply closure of this intersection under every possible true flow.
+witness=[T;-p.J.*x(10:12)/H];
+out=struct('massInterval',massInterval,'nominalMass',p.ml,'stateErrorBounds',e, ...
+ 'membershipRows',member,'holdRows',hold,'successorRows',succ,'membershipSufficient',memberOK, ...
+ 'commonInputSufficient',holdOK,'commonWitness',witness,'exactStateIntersectionMember',memberOK&&all(e==0), ...
+ 'conditionalConstantMassOnly',true,'roundoffCertified',false,'robustForwardInvarianceCertified',false, ...
+ 'robustRecursiveFeasibilityCertified',false);
+ function [mm,hh,ss]=oneSchedule(S)
+  F=plane(S.tail);
+  if S.pair42
+   N=plane(S.near);rep=@(z)repmat(z,1,3);
+   % The union of two planes is not concave in mass. Use simultaneous
+   % lower coefficients, not a check at the two endpoint masses alone.
+   mm=reshape(pairedPlaneReserveScalar(min(N.hm,[],2).',rep(min(N.v)),rep(min(N.am)),min(F.hm,[],2).',rep(min(F.v)),rep(min(F.am))),3,1);
+   hh=inf(3,1);
+   % All four endpoint combinations lower-bound max(near,far) at each t.
+   for ni=1:2,for fi=1:2
+    hh=min(hh,reshape(pairedPlaneHoldBoundScalar(N.h0(:,ni).',rep(N.v(ni)),rep(N.ah(ni)),F.h0(:,fi).',rep(F.v(fi)),rep(F.ah(fi)),H),3,1));
+   end,end
+   ss=reshape(pairedPlaneReserveScalar(min(N.h1,[],2).',rep(min(N.v1)),rep(min(N.at)),min(F.h1,[],2).',rep(min(F.v1)),rep(min(F.at))),3,1);
+   % Original terminal hold gate also requires nonnegative far acceleration.
+   if min(F.at)<0,ss=min(ss,-ones(3,1));end
+  else
+   mm=min(terminalEvalBrake(F.hm,F.v,F.am),[],2);
+   hh=zeros(3,1);for part=1:3,hh(part)=min(terminalEvalQmin(F.h0(part,:),F.v,F.ah,H));end
+   ss=min(terminalEvalBrake(F.h1,F.v1,F.at),[],2);if min(F.at)<0,ss=min(ss,-ones(3,1));end
+  end
+ end
+ function F=plane(P)
+  F=struct('hm',zeros(3,2),'h0',zeros(3,2),'h1',zeros(3,2),'v',zeros(1,2),'v1',zeros(1,2), ...
+   'am',zeros(1,2),'ah',zeros(1,2),'at',zeros(1,2));
+  for j=1:2
+   Q=P;Q.s=P.s+dk(j); % g.s-k, since dk=k0-k
+   pos=P.pos+dk(j)*(P.n'*q)-e(1)-abs(dk(j))*qerr;
+   v=P.v+dk(j)*(P.n'*qd)-e(2)-abs(dk(j))*e(5);
+   F.v(j)=v;F.am(j)=terminalEvalAcc(P,T,M(j),radM);
+   if isempty(R)
+    ah=terminalEvalAcc(P,U(1),M(j),radH);at=terminalEvalAcc(P,T,M(j),radT);
+   else
+    Km=K;Km.M=M(j);[ah,at]=directionalAccelerationBounds(P,Km,U(1),T,delta,sp,R);
+   end
+   F.ah(j)=ah;F.at(j)=at;
+   F.hm(:,j)=pos-terminalEvalCap(Q,coneM);F.h0(:,j)=pos-terminalEvalCap(Q,coneH);
+   F.h1(:,j)=pos+v*H+.5*ah*H^2-terminalEvalCap(Q,coneT);F.v1(j)=v+ah*H;
+  end
+ end
+end
+
+function out=commonMassTranslationInformation(stateVector,U,context,massInterval,e,proofT,prior)
+% Offline only. Translation can be uncertain; angular/cable state is exact.
+% e=[] means no new position/velocity measurement; a valid prior is required.
+% A nonempty e contains independently valid six radii, last four exactly zero.
+% Prior must be the committed output from the actual applied previous input.
+% Same fixed terminal planes, mass interval, parameters and proof T throughout.
+if nargin<7,prior=[];end
+if nargin<6,proofT=[];end
+out=commonMassTerminal(stateVector,U,context,massInterval,e,proofT,prior);
+end
+
+function out=commonMassTerminal(stateVector,U,context,massInterval,e,proofT,prior)
+% Common invariant TERMINAL family in a fixed, mass-independent reference
+% coordinate z=pL-k0*q, with k0 fixed for the certificate. Unlike the
+% model-wise audit, the same state set is used after every possible flow.
+% Exact-state, unknown constant mass, taut ideal model, fixed Tstar and
+% fixed admitted static geometry. See THEORY_COMMON_MASS_TERMINAL.md.
+% Nonzero e checks one-step containment only, NOT output-feedback closure.
+% No call to this action on the production path; no unchecked input use.
+infoMode=nargin>=7;useMeasurement=nargin>=5&&~isempty(e);
+if nargin<5||isempty(e),e=zeros(6,1);end
+C=context.C;p=C.p;G=C.angularCertificate;H=C.H;
+assert(~hasObstacleCertificate(C)||G.prefixIndex>G.obstacleCertificate.N,'CBFJointSD:MassCommonTerminalOnly','Prefix not covered.');
+validateattributes(massInterval,{'numeric'},{'vector','numel',2,'positive','real','finite'});m=double(massInterval(:).');assert(m(1)<=m(2));
+validateattributes(e,{'numeric'},{'vector','numel',6,'nonnegative','real','finite'});e=double(e(:));
+validateattributes(U,{'numeric'},{'vector','numel',4,'finite','real'});U=double(U(:));
+assert(all(physicalInputMargins(U,p)>=0),'CBFJointSD:MassCommonInput','Input box violated.');
+[x,~]=reconstructState(stateVector(:),p);K=terminalEvalPrepare(struct('C',C,'x',x),false);
+T=K.T;if nargin>=6&&~isempty(proofT),T=double(proofT);end
+validateattributes(T,{'numeric'},{'scalar','positive','real','finite','>=',p.Tmin,'<=',p.Tmax});
+eta=1./(p.m+m);k0=p.m*p.L/K.M;dk=p.m*p.L*eta-k0;mu=p.m*p.L;
+if infoMode
+ % No approximation of EKF angular error by exact state. This restricted
+ % information family assumes exact angular/cable measurement explicitly.
+ assert(all(e(3:6)==0)&&all(terminalJumpBounds(C)==0),'CBFJointSD:TranslationInformationScope','Requires exact angular/cable state and zero endpoint jumps.');
+ assert(useMeasurement||~isempty(prior),'CBFJointSD:TranslationInformationInitialization','Initial translation radii must be supplied.');
+ signature=struct('p',p,'H',H,'parts',C.parts,'angularCertificate',G,'proofT',T,'massInterval',m);
+ if ~isempty(prior)
+  assert(isstruct(prior)&&isscalar(prior)&&all(isfield(prior,{'signature','lowerPosition','lowerVelocity','normals'}))&&isequaln(prior.signature,signature), ...
+   'CBFJointSD:TranslationInformationChangedCertificate','Information cannot be reused after a geometry, proof, or parameter change.');
+  validateattributes(prior.lowerPosition,{'numeric'},{'column','real','finite','nonempty'});
+  validateattributes(prior.lowerVelocity,{'numeric'},{'column','real','finite','numel',numel(prior.lowerPosition)});
+  validateattributes(prior.normals,{'numeric'},{'size',[3,numel(prior.lowerPosition)],'real','finite'});
+ end
+ planeCount=0;lp=zeros(0,1);lv=lp;ap=lp;ah=lp;normals=zeros(3,0);
+end
+% All positions, velocities and shape supports below refer to this ONE
+% coordinate, never a different mass coordinate in the successor test.
+s=K.s+e(6);d0=G.D*s;beta=min(pi,K.beta+e(3));
+r0=sqrt(max(0,1+robustCableDotUpper(K,e)+mu*(sqrt(max(0,K.qd2))+e(5))^2/(2*T)));
+rM=r0+d0/sqrt(2);radM=min(pi,e(3)+d0);coneM=min(pi,radM+terminalEvalAngleE(rM));
+% For any r bounding sqrt(1+q'b+mu*||qd||^2/(2*T)), qdd has orthogonal
+% radial and tangential terms. Their norm is bounded by qAcceleration.
+qM=qAcceleration(rM,T,T);
+a=U(2:4)./sqrt(p.J);R=[];
+if all(e==0)||(infoMode&&all(e(3:6)==0))
+ [sp,delta,ax]=axiswiseAngularEnvelope(K.y,a,H,G,min(p.J));
+ en=successorCableEnergy(r0,delta,H,U(1),T,p);[en,coneH]=holdCableEnvelope(K,U(1),T,delta,en);
+ et=en+G.D*sp/sqrt(2);R=holdRotationEnvelope(K,U);
+ betaH=K.beta+delta;bt=min(betaH+G.D*sp,acos(endpointDirectionProjection(K.ground,R))+G.D*sp);
+ cableHold=K.beta+coneH;
+else
+ ur=norm(a);I=H*(s*s+s*ur*H+(ur*H)^2/3);
+ sp=min(s+H*ur,norm(K.y+H*a)+e(6)+G.terminalGyroNormConstant*I);
+ ax=min(sp,abs(K.y+H*a)+e(6)+G.terminalGyroAxisConstants*I);
+ delta=(s*H+.5*ur*H^2)/sqrt(min(p.J));
+ en=successorCableEnergy(r0,delta,H,U(1),T,p);et=en+G.D*sp/sqrt(2);
+ betaH=beta+delta;bt=betaH+G.D*sp;coneH=min(pi,e(3)+delta+terminalEvalAngleE(en));cableHold=betaH+terminalEvalAngleE(en);
+end
+radH=min(pi,e(3)+delta);radT=min(pi,e(3)+delta+G.D*sp);coneT=min(pi,radT+terminalEvalAngleE(et));
+qH=qAcceleration(en,U(1),T);qT=qAcceleration(et,T,T);
+% The old q-speed growth bound also holds over the actual hold. It can
+% tighten the radial part without affecting the invariant family itself.
+qSpeed=sqrt(max(0,K.qd2))+e(5)+H*U(1)/mu;
+qH=min(qH,hypot(qSpeed^2,U(1)/mu));
+member=[deg2rad(p.bodyDeg)-beta-d0;deg2rad(p.cableDeg)-beta-d0-terminalEvalAngleE(rM)];
+hold=[deg2rad(p.bodyDeg)-betaH;deg2rad(p.cableDeg)-cableHold];
+succ=[deg2rad(p.bodyDeg)-bt;deg2rad(p.cableDeg)-bt-terminalEvalAngleE(et)];
+[mm,hh,ss]=schedule(struct('tail',K.ground,'near',K.ground,'pair42',false));member=[member;mm];hold=[hold;hh];succ=[succ;ss];
+for i=1:numel(K.options)
+ inc=K.incumbent45{i};mi=zeros(3,1);hi=mi;si=mi;
+ for j=unique(inc(:).')
+  [mm,hh,ss]=schedule(K.options{i}{j});ix=inc==j;mi(ix)=mm(ix);hi(ix)=hh(ix);si(ix)=ss(ix);
+ end
+ member=[member;mi];hold=[hold;hi];succ=[succ;si]; %#ok<AGROW>
+end
+rateM=s<=G.terminalNormLimit&&all(abs(K.y)+e(6)<=G.terminalAxisLimits);
+rateS=sp<=G.terminalNormLimit&&all(ax<=G.terminalAxisLimits);
+memberOK=rateM&&rM<=sqrt(2)&&all(isfinite(member))&&all(member>=0);
+holdOK=rateS&&et<=sqrt(2)&&all(isfinite([hold;succ]))&&all(hold>=0)&&all(succ>=0);
+witness=[T;-p.J.*x(10:12)/H];witnessBox=all(physicalInputMargins(witness,p)>=0);
+% For exact-state members the analytic witness theorem uses nesting of the
+% angular and cable budgets, not numerical success of the generic gate.
+% The generic candidate gate can be more conservative for that witness.
+out=struct('massInterval',m(:),'referenceMass',p.ml,'referenceOffset',k0,'stateErrorBounds',e,'proofThrust',T, ...
+ 'membershipRows',member,'holdRows',hold,'successorRows',succ,'membershipSufficient',memberOK, ...
+ 'commonInputSufficient',holdOK,'commonWitness',witness,'witnessInputBox',witnessBox, ...
+ 'exactStateTerminalWitnessTheoremConditions',memberOK&&all(e==0)&&witnessBox, ...
+ 'candidateMapsIntoCommonTerminalSet',holdOK,'qAccelerationBounds',[qM;qH;qT], ...
+ 'roundoffCertified',false,'outputFeedbackRecursiveFeasibilityCertified',false,'robustForwardInvarianceCertified',false);
+if infoMode
+ if ~isempty(prior),assert(planeCount==numel(prior.lowerPosition)&&isequal(normals,prior.normals),'CBFJointSD:TranslationInformationPlaneMismatch');end
+ % The angular witness theorem depends only on exact angular state; the
+ % projected translation inequalities quantify over ALL allowed translations.
+ % Thus the same witness works for the entire translation information set.
+ witnessOK=memberOK&&witnessBox;
+ witnessInfo=[];candidateInfo=[];
+ if witnessOK,witnessInfo=advanceInformation(ap);end
+ % Never label a non-witness input certified from witness existence alone.
+ % Generic candidate must pass the whole-hold and successor gate.
+ exactWitnessApplied=isequal(U,witness);
+ if memberOK&&holdOK,candidateInfo=advanceInformation(ah);end
+ if witnessOK&&exactWitnessApplied
+  if isempty(candidateInfo),candidateInfo=witnessInfo;
+  else,candidateInfo.lowerPosition=max(candidateInfo.lowerPosition,witnessInfo.lowerPosition);
+   candidateInfo.lowerVelocity=max(candidateInfo.lowerVelocity,witnessInfo.lowerVelocity);
+  end
+ end
+ out.translationInformation=struct('signature',signature,'normals',normals,'lowerPosition',lp,'lowerVelocity',lv);
+ out.nextTranslationInformation=candidateInfo;
+ out.witnessTranslationInformation=witnessInfo;
+ out.conditionalTranslationInformationRecursiveFamily=witnessOK;
+ out.conditionalCandidateTranslationInformationSafe=~isempty(candidateInfo);
+ out.exactAngularMeasurementRequired=true;
+ out.validInitialTranslationBoundsRequired=true;
+ out.fixedTerminalSinglePlaneScope=true;
+ out.onlineApplied=false;
+end
+ function B=advanceInformation(aLower)
+  B=struct('signature',signature,'normals',normals,'lowerPosition',lp+H*lv+.5*H^2*aLower,'lowerVelocity',lv+H*aLower);
+ end
+ function Q=qAcceleration(r,V,Tenergy)
+  Q=hypot(2*Tenergy*r^2/mu,(V/mu)*sin(min(pi/2,terminalEvalAngleE(r))));
+ end
+ function z=projection(P,rad)
+  z=cos(min(pi,P.az+rad));
+ end
+ function A=acc(P,V,z,Q)
+  % For each actual eta, zdotdot=V*eta*b-ge3+(k-k0)*qdd.
+  % eta*V*z-|k-k0|Q is concave in eta: minimum at an endpoint.
+  A=min(V*eta*z-abs(dk)*Q)-P.grav;
+ end
+ function F=plane(P)
+  F.v=P.v-e(2);pos=P.pos-e(1);
+  if infoMode
+   planeCount=planeCount+1;normals(:,planeCount)=P.n;
+   if ~isempty(prior)
+    assert(planeCount<=numel(prior.lowerPosition)&&isequal(P.n,prior.normals(:,planeCount)),'CBFJointSD:TranslationInformationPlaneMismatch');
+    if useMeasurement
+     % Intersection of independently valid lower bounds; never reset to a
+     % wider, freshly centered ball or use an invalid EKF covariance bound.
+     pos=max(pos,prior.lowerPosition(planeCount));F.v=max(F.v,prior.lowerVelocity(planeCount));
+    else
+     pos=prior.lowerPosition(planeCount);F.v=prior.lowerVelocity(planeCount);
+    end
+   end
+   lp(planeCount,1)=pos;lv(planeCount,1)=F.v;
+  end
+  zm=projection(P,radM);zh=projection(P,radH);zt=projection(P,radT);
+  if ~isempty(R)
+   zh=max(zh,max(-1,min(1,terminalEvalQmin(P.dot,P.n'*R.d1,P.n'*R.d2,H)-R.err)));
+   zt=max(zt,terminalDirectionProjection(P,G.D*sp,R));
+  end
+  F.am=acc(P,T,zm,qM);F.ah=acc(P,U(1),zh,qH);F.at=acc(P,T,zt,qT);
+  if infoMode,ap(planeCount,1)=F.am;ah(planeCount,1)=F.ah;end
+  F.hm=pos-terminalEvalCap(P,coneM);F.h0=pos-terminalEvalCap(P,coneH);
+  F.h1=pos+F.v*H+.5*F.ah*H^2-terminalEvalCap(P,coneT);F.v1=F.v+F.ah*H;
+ end
+ function [mm,hh,ss]=schedule(S)
+  if infoMode,assert(~S.pair42,'CBFJointSD:TranslationInformationPairUnsupported','Translation-information closure currently covers single planes only.');end
+  F=plane(S.tail);
+  if S.pair42
+   N=plane(S.near);rep=@(z)repmat(z,1,3);
+   mm=reshape(pairedPlaneReserveScalar(N.hm.',rep(N.v),rep(N.am),F.hm.',rep(F.v),rep(F.am)),3,1);
+   hh=reshape(pairedPlaneHoldBoundScalar(N.h0.',rep(N.v),rep(N.ah),F.h0.',rep(F.v),rep(F.ah),H),3,1);
+   ss=reshape(pairedPlaneReserveScalar(N.h1.',rep(N.v1),rep(N.at),F.h1.',rep(F.v1),rep(F.at)),3,1);
+  else
+   mm=terminalEvalBrake(F.hm,F.v,F.am);hh=zeros(3,1);
+   for part=1:3,hh(part)=terminalEvalQmin(F.h0(part),F.v,F.ah,H);end
+   ss=terminalEvalBrake(F.h1,F.v1,F.at);
+  end
+  if F.am<0,mm=min(mm,-ones(3,1));end
+  if F.at<0,ss=min(ss,-ones(3,1));end
+ end
+end
+
+function [P,ok,membership,gate]=tryDirectTerminalAdmission(C,x,rr,obs,ids,geo,nominalInput)
+% No new direction library: reuse the existing exact terminal extension.
+P=[];ok=false;membership=[];gate=[];p=C.p;
+rawInBox=all(isfinite(nominalInput))&&all(physicalInputMargins(nominalInput,p)>=0);
+if ~rawInBox&&~any(terminalJumpBounds(C)>0),return;end
+% The complete extension checks every ground, angular and obstacle row
+% and its common witness; no duplicate ground-only membership needed here.
+T=C.certificateThrust;if ~isfinite(T)||T<=0,return;end
+P0=struct('T',T,'N',0,'dwell',0,'axisIndex',0,'O',emptyObstacleArray(), ...
+ 'sep',{{}},'geo',geo,'plane35',zeros(0,9),'B0',NaN,'Aend',NaN, ...
+ 'score',NaN,'eEnd',0,'dEnd',0,'joint33',true);
+Ct=C;Ct.angularCertificate.active=true;Ct.angularCertificate.hasPrefix=true;
+Ct.angularCertificate.obstacleCertificate=P0;Ct.angularCertificate.prefixIndex=1;
+Ct.angularCertificate.T=T;
+[P,ok,membership]=extendCommonCertificate(x,Ct,obs,ids,[],geo,rr);
+if ~ok,return;end
+Ct.angularCertificate.obstacleCertificate=P;
+% extendCommonCertificate checked strict current membership and the SAME
+% existence witness. Require raw input in the full gate as well to avoid
+% accepting this shortcut solely by a stopping input in nominal mode.
+% The explicit jump mode requires the common witness; optimizer is not skipped unless raw also passes.
+E=struct('C',Ct,'x',x,'rr',rr,'scale',[(p.Tmax-p.Tmin)/2;p.tauMax]);
+if ~isempty(membership),E.terminalContext=membership.terminalPack;end
+if rawInBox
+ [g,h]=terminalEvalRows(E,nominalInput);rawOK=all(isfinite([g(:);h(:)]))&&all(g>=0)&&all(h>=0);
+ if rawOK,gate=struct('g',g,'h',h,'u',nominalInput(:));return;end
+end
+% For the explicit terminal-only jump trial, a strict common witness is
+% sufficient to admit the certificate; the ordinary optimizer still has
+% to certify the actual physical input. No nominal-input relaxation.
+if ~any(terminalJumpBounds(C)>0),ok=false;membership=[];end
+end
+
+function warmRuntimePaths(context,settings)
+% Synthetic geometry and current jet only. No real flight data or persistent
+% context is admitted, no generated flight input is applied. Best effort.
+C=context.C;p=C.p;H=C.H;tick=tic;success=0;modified=0;admissions=0;library=0;
+ref=zeros(4,7);z=max(3,p.L+p.rQ+p.rL+1);ref(3,1)=z;ref(2,2)=.25;
+settings.referenceJet=ref(:);state=[1;0;0;0;zeros(3,1);0;0;z;zeros(3,1);0;0;-1;zeros(3,1)];
+u=[min(p.Tmax,max(p.Tmin,(p.m+p.ml)*p.g));zeros(3,1)];
+world=struct('parts',struct([]),'ground',struct('kind','halfspace','normal',[0;0;1],'point',[0;0;0]),'dynamicIndices',[]);
+sensor=struct('centerTrue',[0;0;z+p.L],'radiusM',p.sensor,'currentOnly',true);
+% A lateral object with synthetic shape; direct and library branches are
+% exercised separately. Results are discarded, not used as a prior map.
+r=max(p.rQ,p.rL)+p.clear+2;part=struct('kind','ellipsoid','center',[r;0;z-1], ...
+ 'params',struct('axes',[.3;.5;.4]),'R',eye(3),'obstacleName','SYNTHETIC_PREFLIGHT');
+for direct=[false,true]
+ try
+  ctx=context;ctx.C.directTerminalAdmissionEnabled=direct;
+  [~,~,a]=filterStep(state,u,context.physicalParameters,world,sensor,settings,ctx,u);
+  success=success+double(a.success);
+  w=world;w.parts=part;
+  [~,next,b]=filterStep(state,u,context.physicalParameters,w,sensor,settings,ctx,u);
+  success=success+double(b.success);admissions=admissions+double(b.admissionCertified);
+  library=library+double(~direct&&b.admissionCertified);
+  if b.success
+   % Deliberately out-of-box nominal, not an applied physical input.
+   bad=[p.Tmax+.1*(p.Tmax-p.Tmin);1.1*p.tauMax];
+   % Repeat on identical synthetic context (no state propagation implied).
+   for k=1:3
+    [~,~,c]=filterStep(state,bad,context.physicalParameters,w,sensor,settings,next,u);
+    success=success+double(c.success);modified=modified+double(c.virtualObjectivePrepared||c.success&&c.modified);
+   end
+  end
+ catch ME
+  fprintf(2,'[CBF WARM PATH] synthetic route not completed: %s\n',ME.message);
+ end
+end
+fprintf('[CBF WARM PATH] successes=%d admissions=%d library=%d modified/objective=%d offlineMs=%.3f (best effort)\n',success,admissions,library,modified,1000*toc(tick));
+end
+
+function report=testDirectAdmission(context,stateVector,referenceJet,nominal)
+% Known synthetic hover test; no actual observation or state is changed.
+C=context.C;p=C.p;[x,~]=reconstructState(stateVector(:),p);rr=reshape(referenceJet,4,7);
+[~,~,~,~,pg,~]=centerOfMassState(x,C);r=max(p.rQ,p.rL)+p.clear+2;
+O=ellipsoidObstacle(pg+[2*r;0;-r],diag([.3,.5,.4].^2),'DIRECT_SYNTHETIC_REGRESSION');
+[P,ok,membership,gate]=tryDirectTerminalAdmission(C,x,rr,O,1,context.geometry,nominal(:));
+assert(ok&&~isempty(membership)&&~isempty(gate),'CBFJointSD:DirectAdmissionReusePack');
+Ct=C;Ct.angularCertificate.active=true;Ct.angularCertificate.hasPrefix=true;Ct.angularCertificate.obstacleCertificate=P;Ct.angularCertificate.prefixIndex=1;Ct.angularCertificate.T=P.T;
+M0=readCurrentMembership(Ct,x,context.geometry);assert(isequaln(M0.margins,membership.margins)&&isequaln(M0.seed,membership.seed),'CBFJointSD:DirectAdmissionMembershipParity');
+[decision,~,fast]=admittedNominalDecision(Ct,x,O,context.geometry,nominal(:),membership,gate);
+assert(fast&&isequal(decision.u,nominal(:))&&decision.cost==0&&all(decision.stageValues>=0),'CBFJointSD:DirectAdmissionFastGate');
+assert(ok&&P.N==0&&checkCommonWitness(C,x,rr,P,1),'CBFJointSD:DirectAdmissionRegression','Expected full direct terminal witness not found.');
+bad=nominal(:);bad(1)=p.Tmax+1;[~,badOK]=tryDirectTerminalAdmission(C,x,rr,O,1,context.geometry,bad);
+assert(~badOK,'CBFJointSD:DirectAdmissionRawBox','Direct admission accepted out-of-box nominal.');
+maxBatchError=0;N=[eye(3),-eye(3),[1;2;3]/sqrt(14)];
+for jump=[zeros(2,1),[1e-4;1e-5]]
+ Cv=C;Cv.terminalJumpBounds=jump;Kv=terminalEvalPrepare(struct('C',Cv,'x',x),false);
+ T=Kv.T;rad=Cv.angularCertificate.D*Kv.s;cone=rad+terminalEvalAngleE(terminalEvalEnergy(Kv,T)+rad/sqrt(2));
+ [batch,ab]=terminalAdmissionBatch(Cv,Kv,O,context.geometry,N,T,rad,cone);
+ for k=1:size(N,2)
+  W=struct('n',N(:,k),'O',O,'ss',contactPlaneParameter(Cv,O,N(:,k)),'geo',context.geometry,'ticks39',0);
+  [ref,ar]=terminalEvalReserve(terminalEvalPackSchedule(Cv,Kv,W),Kv,T,rad,cone);
+  er=max(abs([batch(:,k)-ref;ab(k)-ar]));maxBatchError=max(maxBatchError,er);
+  assert(er<1e-9*max(1,max(abs([ref;ar]))),'CBFJointSD:TerminalAdmissionBatchParity');
+ end
+end
+report=struct('geometry',context.geometry,'strictCommonWitness',ok,'zeroPrefix',P.N==0,'badNominalRejected',~badOK,'maxAdmissionBatchError',maxBatchError,'nominalGateReused',fast);
+end
+
+
+function j=terminalJumpBounds(C)
+% Backwards compatible with recorded nominal contexts.
+j=zeros(2,1);if isfield(C,'terminalJumpBounds'),j=C.terminalJumpBounds(:);end
+end
+
+function [d,row,ok]=admittedNominalDecision(C,x,O,geo,U,membership,gate)
+% Exact zero-cost nominal, fixed already-admitted certificate. The same
+% physical and strict analytic gate is required; no optional schedule search.
+d=struct();row=cell(1,44);row(:)={NaN};ok=false;
+if ~isequal(U(:),gate.u)||~membership.valid||any(membership.margins<0),return;end
+if any(~isfinite([gate.g(:);gate.h(:)]))||any(gate.g<0)||any(gate.h<0)||any(physicalInputMargins(U,C.p)<0),return;end
+I=1:(5+3*numel(O));[h,hd,~,sc]=physicalBarrierValues(x,C,O,geo,I);h=h(I);hd=hd(I);sc=sc(I);
+if ~all(h./sc>=-1e-10)||~all(membership.margins./sc>=-1e-10)||any(abs(h./sc)<1e-9&hd./sc< -1e-8),return;end
+% The actual u and proof T are unchanged; both A and D1 cost are zero.
+d=struct('u',U(:),'cost',0,'nominalFeasible',true,'virtualObjectivePrepared',false,'optionalRefinementStopped',false, ...
+ 'residualSetupMs',0,'qpSolveMs',0,'qpMaxMs',0,'qpCalls',0,'feasibleRefinementCount',0,'candidateCacheHits',0, ...
+ 'terminalReserveScore',[],'stageValues',[gate.g(:);gate.h(:)],'holdLowerBounds',gate.h(:),'successorRows',gate.g(:));
+row{9}='SAMPLED_IN_K_WITNESS';ok=true;
+end
+
+function report=testTerminalJumpBounds(context,stateVector,nominal)
+% Compare the exact projected terminal terms to the zero-bound context.
+% This is a smoke test, not calibration of actual plant/EKF error.
+C=context.C;[x,~]=reconstructState(stateVector(:),C.p);C.terminalJumpBounds=zeros(2,1);
+K0=terminalEvalPrepare(struct('C',C,'x',x),false);C.terminalJumpBounds=[1e-4;1e-5];
+K1=terminalEvalPrepare(struct('C',C,'x',x),false);H=C.H;
+assert(abs(K0.ground.v-K1.ground.v-C.terminalJumpBounds(1)/H)<1e-12);
+assert(abs(K1.ground.grav-K0.ground.grav-C.terminalJumpBounds(2)/H)<1e-12);
+E=struct('C',C,'x',x,'scale',[(C.p.Tmax-C.p.Tmin)/2;C.p.tauMax],'terminalContext',K1);
+[g,h]=terminalEvalRows(E,nominal(:));assert(all(isfinite([g(:);h(:)]))&&all(g>=0)&&all(h>=0));
+report=struct('translationShift',true,'velocityShift',true,'hoverGate',true,'fullOutputFeedbackCertified',false);
+end
+
+
+function [Wbest,best]=selectTerminalAdmissionPlane(C,K,O,geo,ns,T,rad,cone)
+% Same existing at-most-four current-state directions. No extra search.
+% Batch is ONLY for ranking. The selected direction receives the original
+% scalar reserve, then complete common membership and witness gate.
+Wbest=[];best=-Inf;len=sqrt(sum(ns.^2,1));N=ns(:,len>=1e-9);len=len(len>=1e-9);
+if isempty(N),return;end
+N=N./len;[B,~]=terminalAdmissionBatch(C,K,O,geo,N,T,rad,cone);score=min(B,[],1);
+% Near a threshold/tie rank with the scalar implementation, not an epsilon
+% relaxation. This also makes scalar/batch disagreement fail closed.
+score(~isfinite(score))=-Inf;[rank,order]=sort(score,'descend');
+finiteScore=score(isfinite(score));
+near=any(abs(finiteScore-1e-6)<=1e-10*max(1,abs(finiteScore)))|| ...
+ (numel(rank)>1&&isfinite(rank(1))&&abs(rank(1)-rank(2))<=1e-10*max(1,abs(rank(1))));
+if near,order=1:size(N,2);end
+for k=order
+ n=N(:,k);W=struct('n',n,'O',O,'ss',contactPlaneParameter(C,O,n),'geo',geo,'ticks39',0);
+ S=terminalEvalPackSchedule(C,K,W);[bi,ai]=terminalEvalReserve(S,K,T,rad,cone);b=min(bi);
+ if isfinite(b)&&b>=1e-6&&b>best
+  W.capEnd=terminalEvalCap(S.tail,cone);W.cap=zeros(3,0);W.Aend=ai;Wbest=W;best=b;
+  if ~near,break;end
+ end
+end
+end
+
+function [B,A]=terminalAdmissionBatch(C,K,O,geo,N,T,rad,cone)
+% Algebra of terminalEvalPack, terminalEvalCap and terminalEvalReserve
+% for unpaired admission planes. Shapes are the same full cable ellipsoids.
+p=C.p;jump=terminalJumpBounds(C);dotb=max(-1,min(1,N'*K.b)).';
+az=acos(max(-1,min(1,-N(3,:))));th=deg2rad(p.cableDeg);
+lo0=cos(min(pi,az+th));hi0=cos(max(0,az-th));aq=acos(-dotb);
+lo=max(lo0,cos(min(pi,aq+min(pi,max(0,cone)))));hi=min(hi0,cos(max(0,aq-min(pi,max(0,cone)))));
+bad=lo>hi;lo(bad)=lo0(bad);hi(bad)=hi0(bad);
+o=sum(N.*(O.Q*N),1);r=sqrt(o);pos=(N'*(K.pG-O.p)).';v=(N'*K.vG).'-jump(1)/K.H;
+z=dotb*cos(rad)-sqrt(max(0,1-dotb.^2))*sin(rad);z(acos(dotb)+rad>=pi)=-1;
+A=T/K.M*z-p.g*N(3,:)-jump(2)/K.H;cap=zeros(3,size(N,2));
+for i=1:3
+ g=C.parts(i);base=g.base(1,1);d=g.d;offset=g.s-p.m*p.L/K.M;
+ if geo==1
+  off=r+p.clear;factor=1;
+ else
+  ss=r./(r+sqrt(base+d*max(lo0.^2,hi0.^2)));
+  base=((1-ss).*o+ss*base)./(ss.*(1-ss));d=d./(1-ss);off=0;factor=1+p.clear/(g.amin+O.amin);
+ end
+ cap(i,:)=max(offset*lo+off+factor*sqrt(base+d.*lo.^2),offset*hi+off+factor*sqrt(base+d.*hi.^2))+1e-6;
+end
+B=terminalEvalBrake(pos-cap,v,A);
 end

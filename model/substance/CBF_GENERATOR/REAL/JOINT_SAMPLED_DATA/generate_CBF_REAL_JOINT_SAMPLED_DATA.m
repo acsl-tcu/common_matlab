@@ -4,7 +4,7 @@ function result=generate_CBF_REAL_JOINT_SAMPLED_DATA()
 % editing a template; do not edit GENERATED files directly.
 sourceDirectory=fileparts(mfilename('fullpath'));
 generatedDirectory=fullfile(sourceDirectory,'GENERATED');
-names={'CBF_REAL_JOINT_SD_FILTER','CBF_REAL_JOINT_SD_HLC_RESIDUAL'};
+names={'CBF_REAL_JOINT_SD_FILTER','CBF_REAL_JOINT_SD_HLC_RESIDUAL','CBF_REAL_JOINT_SD_HLC_COEFFICIENTS'};
 result=struct('files',{{}},'sourceTemplateGeneration',true,'symbolicGeneration',false,'matlabFlightValidated',false);
 % Read and validate every source before replacing any generated file.
 generatedTexts=cell(size(names));
@@ -31,7 +31,7 @@ for k=1:numel(names)
     fprintf('[CBF JOINT SD GENERATE] %s\n',destination);
 end
 % Discard cached implementations and put this generator's output on the path.
-clear CBF_REAL_JOINT_SD_FILTER CBF_REAL_JOINT_SD_HLC_RESIDUAL
+clear CBF_REAL_JOINT_SD_FILTER CBF_REAL_JOINT_SD_HLC_RESIDUAL CBF_REAL_JOINT_SD_HLC_COEFFICIENTS
 addpath(generatedDirectory,'-begin');
 rehash
 end

@@ -9,6 +9,8 @@ switch char(action)
   varargout={phaseInit151()};
  case 'step'
   [st,after,d,q]=stepMotion(varargin{:});varargout={st,after,d,q};
+ case 'geometry_runtime_regression'
+  varargout={testSweptGeometryRuntime()};
  otherwise
   error('CBFTraj:Action','Unknown common kernel action.');
 end
@@ -143,13 +145,15 @@ if evt.returnGate||assist
     useCommon=isfield(o,'commonReturn188')&&o.commonReturn188;
     if ~isempty(parts)||useCommon||screen203==2||(local200&&evt.returnGate&&~evt.active)
         gt=tic;
-        if useCommon,[o.pairs188,o.ground188,o.normal188]=guideGeometry187(p,pD,parts,o);end
+        % The common corridor and screen203 use exactly the same current
+        % shapes. Construct them once; margin and the ground veto below
+        % are consumer settings and do not change the geometry packet.
+        if screen203==2&&isfield(o,'geometrySpec205'),o.geometryPacket205=geometryFromSpec205(o.geometrySpec205,p,pD,parts);end
+        if useCommon||screen203==2,[basePairs,baseGround,baseNormal]=guideGeometry187(p,pD,parts,o);end
+        if useCommon,o.pairs188=basePairs;o.ground188=baseGround;o.normal188=baseNormal;end
         og=o;
         if screen203>0,og.margin=0;end % remove only extra return reserve; keep curve allowance
-        if screen203==2
-            if isfield(o,'geometrySpec205'),o.geometryPacket205=geometryFromSpec205(o.geometrySpec205,p,pD,parts);og=o;og.margin=0;end
-            [og.pairs188,og.ground188,og.normal188]=guideGeometry187(p,pD,parts,o);
-        end
+        if screen203==2,og.pairs188=basePairs;og.ground188=baseGround;og.normal188=baseNormal;end
         % REV226: obstacle corridor and physical-plane screen have different
         % semantics. The plane uses the actual selected translation and
         % actual candidate velocity chord, not the artificial tangent strip.
@@ -178,7 +182,7 @@ if evt.returnGate||assist
         % open, LOCAL200 replaces it with the actual candidate direction.
         if local200&&evt.returnGate&&~evt.active
             legacyBlocked=d.blocked;
-            [B200,h200,n200]=guideGeometry187(p,pD,parts,o);
+            if useCommon||screen203==2,B200=basePairs;h200=baseGround;n200=baseNormal;else,[B200,h200,n200]=guideGeometry187(p,pD,parts,o);end
             [vc200,alpha200]=returnCandidate200(s,ep,ev,v,n,w,blend,o);
             [clear200,ib,slack200,floor200,delta200]=returnScreen200(B200,h200,n200,vc200,o);
             d.blocked=~clear200;
@@ -752,10 +756,36 @@ function A=axes186(d,Qo,Qs,shift)
 A=zeros(3,0);
 for k=1:4
  switch k,case 1,M=eye(3);case 2,M=Qo;case 3,M=Qs;otherwise,M=Qo+Qs;end
- b=M\shift;den=dot(shift,b);t=0;if den>1e-18,t=max(0,min(1,-dot(d,b)/den));end
- a=M\(d+t*shift);r=norm(a);if r>1e-12,A(:,end+1)=a/r;end %#ok<AGROW>
+ % Zero translation is the common geometry-packet construction case.
+ % Skip the exactly zero right-hand-side solve; witness is unchanged.
+ t=0;if any(shift~=0),if k==1,b=shift;else,b=M\shift;end;den=dot(shift,b);if den>1e-18,t=max(0,min(1,-dot(d,b)/den));end;end
+ if k==1,a=d+t*shift;else,a=M\(d+t*shift);end;r=norm(a);if r>1e-12,A(:,end+1)=a/r;end %#ok<AGROW>
 end
 if isempty(A),[V,~]=eig(Qo+Qs);A=[V,-V];end
+end
+
+
+function axesByCenter=sweptAxesBatch186(D,Qo,Qs,shift)
+% Same four metric witnesses as axes186, in the same center/metric order.
+% A single factorization/solve per metric for the three shifted centers.
+N=size(D,2);axesByCenter=repmat({zeros(3,0)},1,N);
+for k=1:4
+ switch k,case 1,M=eye(3);case 2,M=Qo;case 3,M=Qs;otherwise,M=Qo+Qs;end
+ t=zeros(1,N);
+ if any(shift~=0)
+  if k==1,b=shift;else,b=M\shift;end;den=dot(shift,b);
+  if den>1e-18
+   for j=1:N,t(j)=max(0,min(1,-dot(D(:,j),b)/den));end
+  end
+ end
+ if k==1,A=D+shift*t;else,A=M\(D+shift*t);end
+ for j=1:N
+  r=norm(A(:,j));if r>1e-12,axesByCenter{j}(:,end+1)=A(:,j)/r;end %#ok<AGROW>
+ end
+end
+for j=1:N
+ if isempty(axesByCenter{j}),[V,~]=eig(Qo+Qs);axesByCenter{j}=[V,-V];end
+end
 end
 
 
@@ -984,12 +1014,16 @@ end
 for j=1:numel(B)
  b=B(j);A=b.A;
  % Additional axes are candidate witnesses, not exact closest normals.
- A=[A,axes186(b.d,b.Qo,b.Qs,shift)];
  if w>0
-  A=[A,axes186(b.d-w*o.backLook*n,b.Qo,b.Qs,shift), ...
-       axes186(b.d+w*o.forwardLook*n,b.Qo,b.Qs,shift),n,-n];
+  % All three centers share the same translation and SPD metrics.
+  axesBatch=sweptAxesBatch186([b.d,b.d-w*o.backLook*n,b.d+w*o.forwardLook*n],b.Qo,b.Qs,shift);
+  C=[axesBatch{:},n,-n];
+ else
+  C=axes186(b.d,b.Qo,b.Qs,shift);
  end
- off=supportMatrix194(b.Qo,A)+supportMatrix194(b.Qs,A);
+ % Existing packet axes already have these exact shape supports. Only new
+ % directions need a support evaluation; all original witnesses retained.
+ A=[A,C];off=[b.offset.',supportMatrix194(b.Qo,C)+supportMatrix194(b.Qs,C)];
  proj=A.'*n;
  gap=max(A.'*b.d-off.'+min(0,A.'*shift)+ ...
      w*min(-o.backLook*proj,o.forwardLook*proj));
@@ -1466,6 +1500,8 @@ end
 if strcmp(actual{1},'972b6fc8549868883d44d97f0afa140d6a3d45a679c6de4f9c23d2c7bc94b368')
     expected{1}='972b6fc8549868883d44d97f0afa140d6a3d45a679c6de4f9c23d2c7bc94b368';
 end
+% Only the ID6/7 INIT argument list changed; nominal HLC equations unchanged.
+if strcmp(actual{1},'1465c0291170438a7a72982cc3be8f70be20dcb9f8a048c47e187b1696229422'),expected{1}='1465c0291170438a7a72982cc3be8f70be20dcb9f8a048c47e187b1696229422';end
 ok=strcmp(actual,expected(:));
 if ~isempty(folder)
     writetable(table(names(:),paths,actual,expected(:),ok,'VariableNames',{'source','path','actualSHA256','expectedSHA256','match'}),fullfile(folder,'HLC_SOURCE_CHECK.csv'));
@@ -1613,3 +1649,40 @@ else
 end
 end
 
+
+
+function report=testSweptGeometryRuntime()
+% Offline regression of the exact same guide witnesses and corridor screen.
+oldRng=rng;cleanup=onCleanup(@()rng(oldRng));rng(901,'twister'); %#ok<NASGU>
+maxAxisError=0;maxGapError=0;count=300;
+for k=1:count
+ A=randn(3);Qo=A*A.'+.1*eye(3);A=randn(3);Qs=A*A.'+.1*eye(3);
+ D=randn(3,3);shift=randn(3,1);if mod(k,5)==0,shift=zeros(3,1);end
+ if mod(k,7)==0,D(:,1)=0;end
+ got=sweptAxesBatch186(D,Qo,Qs,shift);
+ for j=1:size(D,2)
+  ref=axes186(D(:,j),Qo,Qs,shift);
+  assert(isequal(size(ref),size(got{j})),'CBFTraj:RuntimeParity','Swept witness count differs.');
+  maxAxisError=max(maxAxisError,max(abs(ref(:)-got{j}(:))));
+  a=ref;b=got{j};ga=max(a.'*D(:,j)-supportMatrix194(Qo,a).'-supportMatrix194(Qs,a).'+min(0,a.'*shift));
+  gb=max(b.'*D(:,j)-supportMatrix194(Qo,b).'-supportMatrix194(Qs,b).'+min(0,b.'*shift));
+  maxGapError=max(maxGapError,abs(ga-gb));
+  assert(abs(ga-gb)<=1e-10*(1+abs(ga)),'CBFTraj:RuntimeParity','Swept support gap differs.');
+ end
+end
+assert(maxAxisError<1e-10,'CBFTraj:RuntimeParity','Swept axis differs.');
+maxShiftError=0;shiftCases=300;signMismatch=0;
+for k=1:shiftCases
+ R=randn(3);Qo=R*R.'+.1*eye(3);R=randn(3);Qs=R*R.'+.1*eye(3);
+ d=randn(3,1);shift=randn(3,1);n=randn(3,1);n=n/norm(n);w=mod(k,3)/2;
+ A=axes186(d,Qo,Qs,zeros(3,1));off=supportMatrix194(Qo,A)+supportMatrix194(Qs,A);
+ B=struct('d',d,'Qo',Qo,'Qs',Qs,'A',A,'offset',off(:),'h0',max(A.'*d-off.'),'partIndex',1);
+ o=struct('backLook',.5,'forwardLook',1.5);
+ if w>0,C=sweptAxesBatch186([d,d-w*o.backLook*n,d+w*o.forwardLook*n],Qo,Qs,shift);AA=[A,C{:},n,-n];else,AA=[A,axes186(d,Qo,Qs,shift)];end
+ ref=max(AA.'*d-supportMatrix194(Qo,AA).'-supportMatrix194(Qs,AA).'+min(0,AA.'*shift)+w*min(-o.backLook*(AA.'*n),o.forwardLook*(AA.'*n)));
+ margin=ref+(-1)^k*1e-8;[ok,~,got]=commonShift188(B,[],[],shift,n,w,margin,o);
+ maxShiftError=max(maxShiftError,abs(got-ref));signMismatch=signMismatch+(ok~=(ref>margin));
+end
+assert(maxShiftError<1e-10&&signMismatch==0,'CBFTraj:RuntimeParity','Shift screen differs.');
+report=struct('cases',count*3,'maxAxisError',maxAxisError,'maxGapError',maxGapError,'shiftCases',shiftCases,'maxShiftError',maxShiftError,'signMismatch',signMismatch);
+end

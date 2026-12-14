@@ -73,7 +73,7 @@ commonDir=fullfile(generatorRoot,'COMMON');generatedDir=fullfile(sourceDir,'GENE
 assert(isfolder(sourceDir)&&isfolder(generatedDir),'CBFReal:NotGenerated','Missing scheme or GENERATED folder: %s',sourceDir);
 addpath(cbfDir,schemeDir,sourceDir,commonDir,generatedDir,'-begin');
 if ismember(cbfId,[6 7])
-    assert(numel(varargin)==2,'CBFJointSD:PrepareArguments');
+    assert(numel(varargin)==3,'CBFJointSD:PrepareArguments','ID6/7 require the agent for explicit model-source selection.');
     cfg.schemeOptions=varargin{2};
 end
 check_file(initName,sourceDir);cfg=feval(initName,cfg);
@@ -105,7 +105,11 @@ if ~isempty(cfg.lifecycleFcn)
 end
 if ismember(cbfId,[6 7])
     % Prepare only parameter-dependent numeric data, before GUI preview/flight.
-    cfg.jointSampledDataInitialContext=CBF_REAL_JOINT_SD_FILTER('prepare',varargin{1},cfg.jointZoh);
+    [physicalParameters,massSource]=CBF_REAL_JOINT_SD_MODEL_SOURCE('init',varargin{3},varargin{1},cfg.jointZoh);
+    cfg.jointZoh.massSource=massSource;
+    cfg.jointSampledDataInitialContext=CBF_REAL_JOINT_SD_FILTER('prepare',physicalParameters,cfg.jointZoh);
+    fprintf('[CBF JOINT SD SOURCE] trueState=%d truePayloadMass=%d massSource=%s fixedNominalMass=%.9g kg\n', ...
+        cfg.jointZoh.useTrueState,cfg.jointZoh.useTruePayloadMass,massSource,physicalParameters(6));
     cfg.jointSampledDataContext=cfg.jointSampledDataInitialContext;
 end
 cfg.generatorRoot=generatorRoot;cfg.cbfEnabled=true;
