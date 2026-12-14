@@ -2,6 +2,7 @@ function result=CBF_REAL_JOINT_SAMPLED_DATA_SELFTEST()
 % Offline adapter smoke test, not a flight proof. Regenerate from named sources.
 folder=fileparts(mfilename('fullpath'));addpath(folder,fullfile(folder,'..','..','COMMON'),'-begin');
 generate_CBF_REAL_JOINT_SAMPLED_DATA();addpath(fullfile(folder,'GENERATED'),'-begin');
+pairRegression=CBF_REAL_JOINT_SD_FILTER('pair_regression');disp(pairRegression);
 H=.025;A2=diag(1,1);B2=[0;1];A6=diag(ones(1,5),1);B6=[zeros(5,1);1];
 F1=lqrd(A2,B2,diag([150,10]),.01,H);F2=lqrd(A6,B6,diag([100,150,100,10,1,.1]),.001,H);F4=lqrd(A2,B2,diag([10,1]),.01,H);
 parameters=[.762;.02237568;.02985236;.0480374;9.81;.14;2;0;0];
@@ -14,6 +15,8 @@ for method=[1 4]
  for geometry=[1 2]
   settings=struct('samplePeriod',H,'inputSelectionMethod',method,'geometryMode',geometry,'bodyTiltLimitDeg',40,'cableTiltLimitDeg',60,'sensorRadiusM',5,'geometryOptions',struct('fullCableEllipsoid',true),'inputLowerBound',[0;-1;-1;-1],'inputUpperBound',[20;1;1;1],'hlcGains',struct('F1',F1,'F2',F2,'F3',F2,'F4',F4),'referenceJet',reference(:));
   context=CBF_REAL_JOINT_SD_FILTER('prepare',parameters,settings);
+  if method==4&&geometry==1,disp(CBF_REAL_JOINT_SD_FILTER('residual_regression',context,state,reference(:)));end
+  assert(CBF_REAL_JOINT_SD_FILTER('runtime_regression',context,state,reference(:)),'CBFJointSD:RuntimeRegression','Exact runtime reuse regression failed.');
   for step=1:4
    testState=state;
    if step>=2

@@ -6,6 +6,10 @@ function varargout=CBF_REAL_JOINT_SD_FILTER_SOURCE(action,varargin)
 switch char(action)
  case 'prepare',varargout={prepareFilter(varargin{:})};
  case 'step',[varargout{1:3}]=filterStep(varargin{:});
+ case 'runtime_regression',varargout={testExactRuntimeReuse(varargin{:})};
+ case 'pair_regression',varargout={testPairedPlaneBatch()};
+ case 'residual_regression',varargout={testSparseResidualBasis(varargin{:})};
+ case 'audit_transition',varargout={auditCommittedTransition(varargin{:})};
  otherwise,error('CBFJointSD:Action','Unknown action.');
 end
 end
@@ -35,6 +39,11 @@ C.certificateThrust=initialCertificateThrust(p);C.angularCertificate.active=fals
 % constraint or an EKF error bound). Never lower an existing reserve just
 % to obtain a smaller proof thrust. No physical input is changed by it.
 C.obstacleSuccessorReservePreference=1e-3;
+% Terminal successor sensitivity preference; units [m; m/s; m/s^2].
+% Not a calibrated error bound and not a robust invariance claim.
+C.terminalReserveError=[1e-3;1e-3;1e-3];
+if isfield(settings,'terminalReserveError'),C.terminalReserveError=settings.terminalReserveError(:);end
+validateattributes(C.terminalReserveError,{'numeric'},{'real','finite','nonnegative','numel',3});
 % Time allowance for OPTIONAL objective refinement only. Never skip the
 % final analytic gate; no worst-case execution-time guarantee is implied.
 C.optionalOptimizationBudgetSeconds=.8*C.H;
@@ -121,6 +130,12 @@ try
  candidateContext=previousContext;candidateContext.C=C;candidateContext.observedKeys=keys;candidateContext.cycle=previousContext.cycle+1;
  failureStage='OUTPUT_PACKET';
  info.success=true;info.status='CERTIFIED_CURRENT_ZOH';info.input=selectedInput;info.modified=any(abs(selectedInput-nominalInput)>1e-8);info.nominalFeasible=decision.nominalFeasible;
+ % Log the sensitivity of the selected terminal obstacle certificate only.
+ % A negative value is a preference deficit, not a safety violation.
+ info.terminalReserveEvaluated=isfield(decision,'terminalReserveScore')&&~isempty(decision.terminalReserveScore)&&all(isfinite(decision.terminalReserveScore(:)));
+ info.terminalReserveMinimum=NaN;
+ if info.terminalReserveEvaluated,info.terminalReserveMinimum=min(decision.terminalReserveScore(:));end
+ info.terminalReserveError=C.terminalReserveError;info.robustForwardInvarianceCertified=false;
  info.stageValues=decision.stageValues;info.holdLowerBounds=decision.holdLowerBounds;info.successorRows=decision.successorRows;info.maxViolation=max([0;-decision.stageValues]);
  info.sampledDataObstacleCertified=true;info.recursiveFeasibilityCertified=true;info.objective=decision.cost;
 catch ME
@@ -205,9 +220,16 @@ mu=[p.brakeFactorQ*aQ;p.brakeFactorC*aC];
 end
 function membership=readCurrentMembership(C,x,geo)
 j=1;if hasObstacleCertificate(C),j=C.angularCertificate.prefixIndex;end
-[B,ok,seed,~]=generalCertificateMembership(x,C,j);
+% Reuse the exact current-state terminal pack in the same control cycle.
+% No reuse across an observation transaction, recertification or next tick.
+terminalPack=[];
+if usesGeneratedRows(C)&&(~hasObstacleCertificate(C)||j>C.angularCertificate.obstacleCertificate.N)
+ [B,ok,seed,~,terminalPack]=terminalEvalMember(x,C);
+else
+ [B,ok,seed,~]=generalCertificateMembership(x,C,j);
+end
 scale=.1*ones(size(B));if geo==2,scale(6:end)=1;end
-membership=struct('margins',B,'valid',ok&&all(isfinite(B))&&all(B./scale>=-1e-10),'seed',seed);
+membership=struct('margins',B,'valid',ok&&all(isfinite(B))&&all(B./scale>=-1e-10),'seed',seed,'terminalPack',terminalPack);
 end
 
 function E=prepareCurrentInputProblem(C,x,up,rr,obs,lab,ic,tag,mode,policy,geo,externalNominal,membership)
@@ -217,7 +239,8 @@ E.currentCertificateMargins=membership.margins;E.currentCertificateValid=repmat(
 % D1 objective coefficients are prepared lazily only if the exact nominal
 % physical input fails the common safety gate. The zero-cost nominal needs
 % neither a residual interpolation nor a QP.
-if ~hasObstacleCertificate(C)||C.angularCertificate.prefixIndex>C.angularCertificate.obstacleCertificate.N,E.terminalContext=evaluateTerminalCertificate('prepare',E);
+if ~hasObstacleCertificate(C)||C.angularCertificate.prefixIndex>C.angularCertificate.obstacleCertificate.N
+ E.terminalContext=terminalEvalPrepare(E,true,membership.terminalPack);
 else
  E.prefixContext=preparePrefixEvaluation(E);
  sg=norm(sqrt(p.J).*x(10:12));
@@ -400,19 +423,21 @@ try
  if ~all(isfinite(U))||min(physicalInputMargins(U,p))<-1e-8,row{9}='OUT_OF_INPUT_BOX';d.u=U;row{32}=1000*toc(tt);return;end
  % Online final gate: actual output, same generated evaluator and fine grid.
  if freeCertificateThrust,E.nextCertificateThrust=decodeProofThrust(z,U);d.nextCertificateThrust=E.nextCertificateThrust;end
+ E.rankTerminalReserve=true; % same physical input; choose among certified schedules only
+ d.terminalReserveScore=[];
  if pol==32&&isfield(E,'directTerminalContext')&&hasObstacleCertificate(E.C)&&E.C.angularCertificate.prefixIndex<=E.C.angularCertificate.obstacleCertificate.N
-  [go,ho,~,early,sch]=evaluatePrefixOrTerminalRows(E,U,true);d.useDirectTerminal=early;
-  if early,E.useDirectTerminal=true;d.nextPlaneSchedules=sch;E.nextPlaneSchedules=sch;
+  [go,ho,~,early,sch,score]=evaluatePrefixOrTerminalRows(E,U,true);d.useDirectTerminal=early;
+  if early,E.useDirectTerminal=true;d.nextPlaneSchedules=sch;E.nextPlaneSchedules=sch;d.terminalReserveScore=score;
   else,if isfield(E,'nextCertificateThrust'),E=rmfield(E,'nextCertificateThrust');d=rmfield(d,'nextCertificateThrust');end;end
- elseif usesGeneratedRows(E.C)&&freeCertificateThrust&&hasObstacleCertificate(E.C),[go,ho,~,d.nextPlaneSchedules]=evaluateTerminalCertificate('rows',E,U);E.nextPlaneSchedules=d.nextPlaneSchedules;
+ elseif usesGeneratedRows(E.C)&&freeCertificateThrust&&hasObstacleCertificate(E.C),[go,ho,~,d.nextPlaneSchedules,d.terminalReserveScore]=evaluateTerminalCertificate('rows',E,U);E.nextPlaneSchedules=d.nextPlaneSchedules;
  else,[go,ho]=evaluateSafetyRows(E,S,pol,U,nv);end
  % Secondary certificate selection at EXACTLY the already selected physical input.
  % The primary cost and four real input coordinates do not change.
  if generatedJointProblem&&freeCertificateThrust&&isfield(d,'nextCertificateThrust')&&(useProofThrustFloor||(isfield(d,'useDirectTerminal')&&d.useDirectTerminal))&&~optionalBudgetReached(E)
   Et49=E;if ~useProofThrustFloor,Et49.terminalContext=E.directTerminalContext;end
-  [tn49,g49,h49,sch49,a49]=selectCertificateThrustAtFixedInput(Et49,U,d.nextCertificateThrust,go,ho);d.proofThrustSelectionStatistics=a49;
+  [tn49,g49,h49,sch49,a49,score49]=selectCertificateThrustAtFixedInput(Et49,U,d.nextCertificateThrust,go,ho,d.terminalReserveScore);d.proofThrustSelectionStatistics=a49;
   if tn49~=d.nextCertificateThrust
-   E.nextCertificateThrust=tn49;d.nextCertificateThrust=tn49;go=g49;ho=h49;
+   E.nextCertificateThrust=tn49;d.nextCertificateThrust=tn49;go=g49;ho=h49;d.terminalReserveScore=score49;
    if hasObstacleCertificate(E.C),E.nextPlaneSchedules=sch49;d.nextPlaneSchedules=sch49;end
    if useProofThrustFloor,z(5)=(tn49-memoizedProofThrustFloor(U))/E.scale(1);else,z(5)=(tn49-U(1))/E.scale(1);end
    d.z=z; % same primary coordinates; only auxiliary coordinate changed
@@ -708,23 +733,28 @@ function D=prepareResidualInterpolation(p)
 % Fixed tensor interpolation basis; parameter-only. Degree <=3 in T,
 % total degree <=2 in torque. Not a fitted surrogate: exact polynomial space.
 A=[zeros(3,1),eye(3),-eye(3),[1;1;0],[1;0;1],[0;1;1]];
-z=[repelem([-1,-.5,.5,1],10);repmat(A,1,4)];V=residualPolynomialBasis(z);
+% The emitted HLC DAG has no T^3*tau or T^2*tau^2 term. Affine
+% normalization preserves the nested degree sets (2,2,1,0) in torque.
+% Two full torque sections, one affine section, one constant section.
+z=[repelem([-1,1,-.5,.5],[10,10,4,1]);A,A,A(:,1:4),A(:,1)];V=residualPolynomialBasis(z);
 assert(rcond(V)>1e-5,'D polynomial basis ill-conditioned');
-D=struct('z',z,'V',V,'invV',V\eye(40),'cond',cond(V),'center',[(p.Tmax+p.Tmin)/2;zeros(3,1)],'scale',[(p.Tmax-p.Tmin)/2;p.tauMax]);
+D=struct('z',z,'V',V,'invV',V\eye(size(V,1)),'cond',cond(V),'center',[(p.Tmax+p.Tmin)/2;zeros(3,1)],'scale',[(p.Tmax-p.Tmin)/2;p.tauMax]);
+D.physicalNodes=D.center+D.scale.*D.z; % flight-constant interpolation nodes
 end
 function [V,dV]=residualPolynomialBasis(z)
+% Exact sparse polynomial space of the current ZOH residual DAG.
 t=z(1,:);a=z(2,:);b=z(3,:);c=z(4,:);o=ones(size(t));n=zeros(size(t));
-L=[o;t;t.^2;t.^3];Q=[o;a;b;c;a.^2;b.^2;c.^2;a.*b;a.*c;b.*c];
-N=size(z,2);V=reshape(reshape(Q,10,1,N).*reshape(L,1,4,N),40,N);
+Q=[o;a;b;c;a.^2;b.^2;c.^2;a.*b;a.*c;b.*c];
+V=[Q;t.*Q;t.^2.*Q(1:4,:);t.^3];
 if nargout>1
- assert(N==1,'D polynomial Jacobian expects one point');dV=zeros(40,4);
- dV(:,1)=reshape(Q*[0,1,2*t,3*t^2],40,1);
+ assert(size(z,2)==1,'D polynomial Jacobian expects one point');dV=zeros(25,4);
+ dV(:,1)=[zeros(10,1);Q;2*t*Q(1:4);3*t^2];
  dQ=[n,n,n;o,n,n;n,o,n;n,n,o;2*a,n,n;n,2*b,n;n,n,2*c;b,a,n;c,n,a;n,c,b];
- for k=1:3,dV(:,k+1)=reshape(dQ(:,k)*L.',40,1);end
+ dV(:,2:4)=[dQ;t*dQ;t^2*dQ(1:4,:);zeros(1,3)];
 end
 end
 function P=constructResidualPolynomial(E)
-D=E.C.residualInterpolation;U=D.center+D.scale.*D.z;
+D=E.C.residualInterpolation;U=D.physicalNodes;
 K=CBF_REAL_JOINT_SD_HLC_RESIDUAL(E.x,U,E.C.p,E.C.H,E.rr,E.C.gain{:});P=K*D.invV;assert(all(isfinite(P(:))),'D polynomial nonfinite');
 end
 
@@ -1029,7 +1059,11 @@ B=[bq;bc;bg;bo];ok=okTube&&all(isfinite(B))&&all(B>=-1e-9)&&T>=p.Tmin&&T<=p.Tmax
 end
 function [g,hm,diagRows]=evaluateJointCertificateRows(E,U)
 if usesGeneratedRows(E.C)
- if hasObstacleCertificate(E.C)&&E.C.angularCertificate.prefixIndex<=E.C.angularCertificate.obstacleCertificate.N,[g,hm,diagRows]=evaluatePrefixOrTerminalRows(E,U,false);else,[g,hm,diagRows]=evaluateTerminalCertificate('rows',E,U);end;return;end
+ if hasObstacleCertificate(E.C)&&E.C.angularCertificate.prefixIndex<=E.C.angularCertificate.obstacleCertificate.N
+  if nargout<3,[g,hm]=evaluatePrefixOrTerminalRows(E,U,false);else,[g,hm,diagRows]=evaluatePrefixOrTerminalRows(E,U,false);end
+ else
+  if nargout<3,[g,hm]=evaluateTerminalCertificate('rows',E,U);else,[g,hm,diagRows]=evaluateTerminalCertificate('rows',E,U);end
+ end;return;end
 C=E.C;p=C.p;G=C.angularCertificate;H=C.H;M=p.m+p.ml;[q,qd,R,y,pg,vg]=centerOfMassState(E.x,C);s=norm(y);beta=bodyTiltAngle(R);cg=groundSupportBounds(C);P=[];j=1;no=0;if hasObstacleCertificate(C),P=G.obstacleCertificate;T=P.T;j=G.prefixIndex;no=3*numel(P.sep);else,T=C.certificateThrust;end
 ni=5+no;N=size(U,2);g=-1e6*ones(2*ni+8,N);hm=-1e6*ones(ni,N);diagRows=nan(4,2,N);
 flex=isfield(E,'nextCertificateThrust')&&(isempty(P)||j>P.N);if flex,Ts=E.nextCertificateThrust;assert(numel(Ts)==N,'Certificate parameter/candidate size');else,Ts=repmat(T,1,N);end
@@ -1180,22 +1214,15 @@ if nargout>1,[V,dV]=generatedResidualBasis(z);r=E.residualPolynomial*V;J=E.resid
 end
 
 function [V,dV]=generatedResidualBasis(z)
-t=z(1,:);a=z(2,:);b=z(3,:);c=z(4,:);o=ones(size(t));n=zeros(size(t));
-L=[o;t;t.^2;t.^3];Q=[o;a;b;c;a.^2;b.^2;c.^2;a.*b;a.*c;b.*c];
-N=size(z,2);V=reshape(reshape(Q,10,1,N).*reshape(L,1,4,N),40,N);
-if nargout>1
- assert(N==1,'D polynomial Jacobian expects one point');dV=zeros(40,4);
- dV(:,1)=reshape(Q*[0,1,2*t,3*t^2],40,1);
- dQ=[n,n,n;o,n,n;n,o,n;n,n,o;2*a,n,n;n,2*b,n;n,n,2*c;b,a,n;c,n,a;n,c,b];
- for k=1:3,dV(:,k+1)=reshape(dQ(:,k)*L.',40,1);end
-end
+% Single authoritative basis for interpolation, objective and Jacobian.
+if nargout>1,[V,dV]=residualPolynomialBasis(z);else,V=residualPolynomialBasis(z);end
 end
 
 
 function [g,hm,diagRows]=evaluatePrefixRows(E,U)
 C=E.C;p=C.p;G=C.angularCertificate;H=C.H;M=p.m+p.ml;P=G.obstacleCertificate;T=P.T;j=G.prefixIndex;no=3*numel(P.sep);
 if isfield(E,'prefixContext'),K=E.prefixContext;else,K=preparePrefixEvaluation(E);end;pg=K.pg;vg=K.vg;
-assert(~isempty(P)&&j<=P.N,'Prefix evaluator domain');ni=5+no;N=size(U,2);g=-1e6*ones(2*ni+8,N);hm=-1e6*ones(ni,N);diagRows=nan(4,2,N);
+assert(~isempty(P)&&j<=P.N,'Prefix evaluator domain');ni=5+no;N=size(U,2);g=-1e6*ones(2*ni+8,N);hm=-1e6*ones(ni,N);if nargout>=3,diagRows=nan(4,2,N);end
 flex=isfield(E,'nextCertificateThrust')&&(isempty(P)||j>P.N);if flex,Ts=E.nextCertificateThrust;assert(numel(Ts)==N,'Certificate parameter/candidate size');else,Ts=repmat(T,1,N);end
 for l=1:N
  T=Ts(l);if ~isfinite(T)||T<=0,continue;end;r0=K.r0;
@@ -1213,7 +1240,7 @@ for l=1:N
   end
 
  end
- hq=cos(min(pi,betaH))-cosd(p.bodyDeg);hc=cos(min(pi,betaH+prefixEvalAngleEnergy(en)))-cosd(p.cableDeg);hm(:,l)=[hq;hc;hg;ho];g(:,l)=[hm(:,l)/.1;m;rq;rc;rg;ro];diagRows(:,:,l)=[hq,rq;hc,rc;min(hg),min(rg);prefixEvalMn(ho),prefixEvalMn(ro)];
+ hq=cos(min(pi,betaH))-cosd(p.bodyDeg);hc=cos(min(pi,betaH+prefixEvalAngleEnergy(en)))-cosd(p.cableDeg);hm(:,l)=[hq;hc;hg;ho];g(:,l)=[hm(:,l)/.1;m;rq;rc;rg;ro];if nargout>=3,diagRows(:,:,l)=[hq,rq;hc,rc;min(hg),min(rg);prefixEvalMn(ho),prefixEvalMn(ro)];end
 end
 end
 
@@ -1304,8 +1331,12 @@ switch op
  otherwise,error('Unknown REV039 kernel operation');
 end
 end
-function K=terminalEvalPrepare(E,propose)
-C=E.C;p=C.p;x=E.x;G=C.angularCertificate;k=p.m*p.L/(p.m+p.ml);q=x(19:21);qd=cross(x(22:24),q);R=terminalEvalRot(x(4:6));b=R(:,3);y=sqrt(p.J).*x(10:12);
+function K=terminalEvalPrepare(E,propose,incumbentPack)
+% Optional pack is produced by membership for this exact C and x only.
+if nargin<3,incumbentPack=[];end
+C=E.C;p=C.p;x=E.x;G=C.angularCertificate;reusePack=~isempty(incumbentPack);
+if reusePack,K=incumbentPack;else
+k=p.m*p.L/(p.m+p.ml);q=x(19:21);qd=cross(x(22:24),q);R=terminalEvalRot(x(4:6));b=R(:,3);y=sqrt(p.J).*x(10:12);
 K=struct('p',p,'H',C.H,'M',p.m+p.ml,'G',G,'b',b,'beta',atan2(norm(b(1:2)),b(3)),'y',y,'s',norm(y),'pG',x(13:15)-k*q,'vG',x(16:18)-k*qd,'q',q,'qd2',qd'*qd,'R48',R,'w48',x(10:12),'T',C.certificateThrust,'options',{{}});
 % State-dependent coefficients of the quadratic attitude enclosure are
 % shared across all candidates and every observed shape in this cycle.
@@ -1314,12 +1345,17 @@ K.bdot48=R*v;K.bddBias48=R*(cross(al,[0;0;1])+cross(w,v));
 K.bddMap48=R*[0,1/p.J(2),0;-1/p.J(1),0,0;0,0,0];
 K.qSpeed48=sqrt(max(0,K.qd2));K.qAngle48=acos(max(-1,min(1,-q'*b)));
 K.ground=terminalEvalPack(C,K,[],[0;0;1]);
+end
 if isfield(G,'active')&&G.active&&isfield(G,'hasPrefix')&&G.hasPrefix
- P=G.obstacleCertificate;K.T=P.T;K.options=cell(1,numel(P.sep));K.incumbent45=cell(1,numel(P.sep));
+ P=G.obstacleCertificate;K.T=P.T;
+ if ~reusePack,K.options=cell(1,numel(P.sep));K.incumbent45=cell(1,numel(P.sep));end
  for i=1:numel(P.sep)
-  W=P.sep{i};leaves=partCertificateLeaves(W);opts={};inc=zeros(3,1);
+  W=P.sep{i};leaves=partCertificateLeaves(W);
   % Keep every incumbent leaf. Equal geometric certificates are evaluated only once.
-  for part=1:3,[opts,inc(part)]=appendCertificateOption(C,K,opts,leaves{part});end
+  if reusePack,opts=K.options{i};inc=K.incumbent45{i};else
+   opts={};inc=zeros(3,1);
+   for part=1:3,[opts,inc(part)]=appendCertificateOption(C,K,opts,leaves{part});end
+  end
   % Same two direction proposals as REV044; do not grow a search per part.
   if propose
    W=leaves{1};
@@ -1405,7 +1441,7 @@ if S.pair42
 else,B=terminalEvalBrake(h,P.v,A);end
 end
 
-function [B,ok,seed,meta]=terminalEvalMember(x,C)
+function [B,ok,seed,meta,K]=terminalEvalMember(x,C)
 E=struct('C',C,'x',x);K=terminalEvalPrepare(E,false);T=K.T;p=K.p;d=K.G.D*K.s;r=terminalEvalEnergy(K,T)+d/sqrt(2);bt=K.beta+d;cone=d+terminalEvalAngleE(r);bq=deg2rad(p.bodyDeg)-bt;bc=deg2rad(p.cableDeg)-bt-terminalEvalAngleE(r);
 A=terminalEvalAcc(K.ground,T,K.M,d);bg=terminalEvalBrake(K.ground.pos-terminalEvalCap(K.ground,cone),K.ground.v,A);B=[bq;bc;bg];meta=zeros(0,6);
 for i=1:numel(K.options)
@@ -1417,9 +1453,11 @@ rateOK=K.s<=K.G.smax+1e-10;
 if isfield(K.G,'terminalNormLimit'),rateOK=K.s<=K.G.terminalNormLimit+1e-10&&all(abs(K.y)<=K.G.terminalAxisLimits+1e-10);end
 ok=T>0&&T>=p.Tmin&&T<=p.Tmax&&rateOK&&r<=sqrt(2)&&all(isfinite(B))&&all(B>=-1e-9);seed=[T;-p.J.*x(10:12)/K.H];
 end
-function [hh,rr]=terminalEvalScheduleGate(S,K,U,T,delta,sp,en,et,R48,holdCone48)
+function [hh,rr,sensitivity]=terminalEvalScheduleGate(S,K,U,T,delta,sp,en,et,R48,holdCone48,reserveError,finalEvaluation)
 % State-dependent analytic whole-hold and successor rows. No timer or rollout.
-H=K.H;rad=delta+K.G.D*sp;cone=rad+terminalEvalAngleE(et);hc=holdCone48;
+if nargin<11,reserveError=[];end
+if nargin<12,finalEvaluation=false;end
+sensitivity=[];H=K.H;rad=delta+K.G.D*sp;cone=rad+terminalEvalAngleE(et);hc=holdCone48;
 P=S.tail;[ah,a]=directionalAccelerationBounds(P,K,U,T,delta,sp,R48);ch=terminalEvalCap(P,hc);cf=terminalEvalCap(P,cone);pp=P.pos+P.v*H+.5*ah*H*H;vv=P.v+ah*H;h=pp-cf;
 if isfield(S,'pair42')&&S.pair42
  V=S.near;[an,af]=directionalAccelerationBounds(V,K,U,T,delta,sp,R48);nh=V.pos-terminalEvalCap(V,hc);nf=V.pos+V.v*H+.5*an*H*H-terminalEvalCap(V,cone);nv=V.v+an*H;
@@ -1427,15 +1465,34 @@ if isfield(S,'pair42')&&S.pair42
  % The common rigid-body/cable bound and common actual input are unchanged.
  % Flatten in MATLAB column order: 3 parts per input candidate.
  N=numel(U);rep=@(z)reshape(repmat(asRow(z,N),3,1),1,[]);
- hh=reshape(pairedPlaneHoldBound(nh(:).',rep(V.v),rep(an),reshape(P.pos-ch,1,[]),rep(P.v),rep(ah),H),3,N);
- r=reshape(pairedPlaneReserve(nf(:).',rep(nv),rep(af),h(:).',rep(vv),rep(a)),3,N);rr=min(r/.1,repmat(a/K.p.g,3,1));
+ hh=reshape(pairedPlaneHoldBound(nh(:).',rep(V.v),rep(an),reshape(P.pos-ch,1,[]),rep(P.v),rep(ah),H,finalEvaluation),3,N);
+ r=reshape(pairedPlaneReserve(nf(:).',rep(nv),rep(af),h(:).',rep(vv),rep(a),finalEvaluation),3,N);rr=min(r/.1,repmat(a/K.p.g,3,1));
+ if ~isempty(reserveError)
+  e=reserveError;rb=pairedPlaneReserve(nf(:).'-e(1),rep(nv)-e(2),rep(af)-e(3),h(:).'-e(1),rep(vv)-e(2),rep(a)-e(3),finalEvaluation);
+  sensitivity=terminalSensitivityScore(reshape(rb,3,N),vv-e(2),a-e(3),K.p.g);
+ end
 else
  hh=terminalEvalQmin(P.pos+zeros(size(U)),P.v+zeros(size(U)),ah,H)-ch;
  rr=min(terminalEvalBrake(h,vv,a)/.1,repmat(a/K.p.g,3,1));
+ if ~isempty(reserveError)
+  e=reserveError;sensitivity=terminalSensitivityScore(terminalEvalBrake(h-e(1),vv-e(2),a-e(3)),vv-e(2),a-e(3),K.p.g);
+ end
 end
 end
 
-function [g,hm,diagRows,chosen]=terminalEvalRows(E,U)
+function score=terminalSensitivityScore(B,v,A,g)
+% A finite negative score is a preference deficit. Avoid ranking by the
+% arbitrary invalid-brake sentinel when the trial acceleration is negative.
+% Zero or positive still requires a valid eroded braking/transfer reserve.
+score=min(B/.1,repmat(A/g,size(B,1),1));
+negative=A<0;score(:,negative)=repmat(A(negative)/g,size(B,1),1);
+zeroApproaching=A==0&v<0;score(:,zeroApproaching)=repmat(-max(eps,abs(v(zeroApproaching))),size(B,1),1);
+score(~isfinite(score))=-Inf;
+end
+
+function [g,hm,diagRows,chosen,reserveScore]=terminalEvalRows(E,U,indicesOnly)
+% In a proof-thrust batch, store indices until the winning column is known.
+if nargin<3,indicesOnly=false;end
 if isfield(E,'terminalContext'),K=E.terminalContext;else,K=terminalEvalPrepare(E,false);end
 p=K.p;G=K.G;H=K.H;N=size(U,2);no=numel(K.options);ni=5+3*no;chosen=cell(no,N);
 T=repmat(K.T,1,N);if isfield(E,'nextCertificateThrust'),T=asRow(E.nextCertificateThrust,N);end
@@ -1463,26 +1520,48 @@ rateRow=(G.smax-sp)/G.smax;
 if wide63,rateRow=min((G.terminalNormLimit-sp)/G.terminalNormLimit,min((G.terminalAxisLimits-axis63)./G.terminalAxisLimits,[],1));end
 rq=min(rateRow,(deg2rad(p.bodyDeg)-bt)/.1);rq=min([rq;(T-p.Tmin)/E.scale(1);(p.Tmax-T)/E.scale(1)],[],1);rc=min((sqrt(2)-et)/.1,(deg2rad(p.cableDeg)-bt-terminalEvalAngleE(et))/.1);
 S=struct('near',K.ground,'tail',K.ground,'m',0);[hg,rg]=terminalEvalScheduleGate(S,K,U(1,:),T,delta,sp,en,et,R48,holdCone48);
-ho=zeros(3*no,N);ro=ho;
+ho=zeros(3*no,N);ro=ho;reserveScore=[];reserveError=[];finalEvaluation=isfield(E,'rankTerminalReserve')&&E.rankTerminalReserve;
+if finalEvaluation&&isfield(E.C,'terminalReserveError')&&any(E.C.terminalReserveError>0),reserveError=E.C.terminalReserveError;reserveScore=-inf(3*no,N);end
 for i=1:no
- opts=K.options{i};ix=3*i-2:3*i;best=-inf(3,N);win=zeros(3,N);
+ opts=K.options{i};ix=3*i-2:3*i;best=-inf(3,N);win=zeros(3,N);bestSensitivity=-inf(3,N);
  for j=1:numel(opts)
-  S=opts{j};[hh,rr]=terminalEvalScheduleGate(S,K,U(1,:),T,delta,sp,en,et,R48,holdCone48);
+  S=opts{j};[hh,rr,sensitivity]=terminalEvalScheduleGate(S,K,U(1,:),T,delta,sp,en,et,R48,holdCone48,reserveError,finalEvaluation);
   % Maximize the minimum of the HOLD and SUCCESSOR rows for each part.
   % No mixing of two infeasible certificates for the same part.
-  val=min(hh/.1,rr);pick=val>best;
+  val=min(hh/.1,rr);val(~isfinite(hh)|~isfinite(rr))=-Inf;pick=val>best;
+  if ~isempty(sensitivity)
+   % A nominally feasible complete certificate always outranks an infeasible
+   % one. Among feasible certificates prefer the eroded successor score;
+   % use the original score on ties. Never mix hold/successor schedules.
+   feasible=val>=0;oldFeasible=best>=0;
+   sensitivity(~isfinite(sensitivity))=-Inf;
+   both=feasible&oldFeasible;
+   % Once both meet the trial error allowance, retain the nominal ranking.
+   % Otherwise improve the deficit without forcing another real input.
+   score=min(sensitivity,0);oldScore=min(bestSensitivity,0);
+   pick(both)=score(both)>oldScore(both)|(score(both)==oldScore(both)&val(both)>best(both));
+   pick(oldFeasible&~feasible)=false;pick(feasible&~oldFeasible)=true;
+   bestSensitivity(pick)=sensitivity(pick);
+  end
   if any(pick(:)),best(pick)=val(pick);win(pick)=j;tmp=ho(ix,:);tmp(pick)=hh(pick);ho(ix,:)=tmp;tmp=ro(ix,:);tmp(pick)=rr(pick);ro(ix,:)=tmp;end
  end
+ % No selected complete schedule is an invalid certificate, never a zero row.
+ missing=win==0;if any(missing(:)),tmp=ho(ix,:);tmp(missing)=-1e6;ho(ix,:)=tmp;tmp=ro(ix,:);tmp(missing)=-1e6;ro(ix,:)=tmp;end
+ if ~isempty(reserveError),reserveScore(ix,:)=bestSensitivity;end
  if nargout>=4
-  for k=1:N
-   if any(win(:,k)==0),continue;end
-   leaf=cell(1,3);for part=1:3,leaf{part}=opts{win(part,k)}.W;end
-   chosen{i,k}=joinPartCertificates(leaf);
+  if indicesOnly
+   chosen{i,1}=win;
+  else
+   for k=1:N
+    if any(win(:,k)==0),continue;end
+    leaf=cell(1,3);for part=1:3,leaf{part}=opts{win(part,k)}.W;end
+    chosen{i,k}=joinPartCertificates(leaf);
+   end
   end
  end
 end
 hq=cos(min(pi,betaH))-cosd(p.bodyDeg);hc=cos(min(pi,K.beta+holdCone48))-cosd(p.cableDeg);hm=[hq;hc;hg;ho];g=[hm/.1;m;rq;rc;rg;ro];invalid=~valid|~all(isfinite(g),1)|~all(isfinite(hm),1);if any(invalid),g(:,invalid)=-1e6;hm(:,invalid)=-1e6;end
-diagRows=nan(4,2,N);for k=1:N,diagRows(:,:,k)=[hq(k),rq(k);hc(k),rc(k);min(hg(:,k)),min(rg(:,k));min([NaN;ho(:,k)],[],'omitnan'),min([NaN;ro(:,k)],[],'omitnan')];end
+if nargout>=3,diagRows=nan(4,2,N);for k=1:N,diagRows(:,:,k)=[hq(k),rq(k);hc(k),rc(k);min(hg(:,k)),min(rg(:,k));min([NaN;ho(:,k)],[],'omitnan'),min([NaN;ro(:,k)],[],'omitnan')];end;end
 end
 
 
@@ -1498,17 +1577,21 @@ function K=directTerminalContext(E)
 K=terminalEvalPrepare(E,true);
 end
 
-function [g,hm,dg,early,sch]=evaluatePrefixOrTerminalRows(E,U,preferDirect)
+function [g,hm,dg,early,sch,reserveScore]=evaluatePrefixOrTerminalRows(E,U,preferDirect)
 % One SQP, disjunctive constraint: complete old prefix OR complete direct
 % tail. Do NOT take componentwise maxima across branches. A common input
 % must meet every row of a single branch. Infeasible branch is never committed.
-N=size(U,2);early=false(1,N);sch=cell(0,N);
-if ~isfield(E,'directTerminalContext'),[g,hm,dg]=evaluatePrefixRows(E,U);return;end
+N=size(U,2);early=false(1,N);sch=cell(0,N);reserveScore=[];
+if ~isfield(E,'directTerminalContext'),if nargout<3,[g,hm]=evaluatePrefixRows(E,U);else,[g,hm,dg]=evaluatePrefixRows(E,U);end;return;end
 Et=E;Et.terminalContext=E.directTerminalContext;
 if isfield(E,'useDirectTerminal')&&E.useDirectTerminal
- if nargout>=5,[g,hm,dg,sch]=evaluateTerminalCertificate('rows',Et,U);else,[g,hm,dg]=evaluateTerminalCertificate('rows',Et,U);end;early=true(1,N);return;
+ if nargout>=6,[g,hm,dg,sch,reserveScore]=evaluateTerminalCertificate('rows',Et,U);elseif nargout>=5,[g,hm,dg,sch]=evaluateTerminalCertificate('rows',Et,U);else,[g,hm,dg]=evaluateTerminalCertificate('rows',Et,U);end;early=true(1,N);return;
 end
-[g,hm,dg]=evaluatePrefixRows(E,U);if nargout>=5,[b,hb,db,sch]=evaluateTerminalCertificate('rows',Et,U);else,[b,hb,db]=evaluateTerminalCertificate('rows',Et,U);end
+if nargout<3
+ [g,hm]=evaluatePrefixRows(E,U);[b,hb]=evaluateTerminalCertificate('rows',Et,U);
+else
+ [g,hm,dg]=evaluatePrefixRows(E,U);if nargout>=6,[b,hb,db,sch,reserveScore]=evaluateTerminalCertificate('rows',Et,U);elseif nargout>=5,[b,hb,db,sch]=evaluateTerminalCertificate('rows',Et,U);else,[b,hb,db]=evaluateTerminalCertificate('rows',Et,U);end
+end
 assert(isequal(size(g),size(b))&&isequal(size(hm),size(hb)),'REV041 alternative row size');
 pick=selectCompleteCertificate(g,b,preferDirect);good=all(b>=0,1)&all(hb>=0,1);
 if preferDirect,pick=good;else
@@ -1516,7 +1599,7 @@ if preferDirect,pick=good;else
  % numerical tolerance. Infeasible distant branches can guide restoration.
  bmin=min(b,[],1);pick=pick&~(bmin<0&bmin>=-1e-8);
 end
-if any(pick),g(:,pick)=b(:,pick);hm(:,pick)=hb(:,pick);dg(:,:,pick)=db(:,:,pick);end
+if any(pick),g(:,pick)=b(:,pick);hm(:,pick)=hb(:,pick);if nargout>=3,dg(:,:,pick)=db(:,:,pick);end;end
 early=pick&good;
 end
 
@@ -1525,51 +1608,59 @@ a0=min(g,[],1);b0=min(b,[],1);pick=b0>a0;
 if preferDirect,pick=pick|b0>=0;end
 end
 
-function [B,t]=pairedPlaneReserve(hn,vn,an,hf,vf,af)
+function [B,t]=pairedPlaneReserve(hn,vn,an,hf,vf,af,finalEvaluation)
 % hf,hn include the maximum support of ALL three physical parts. Future
 % acceleration lower bounds are constant only for the existence witness.
 % Earliest entry into the invariant far half-space, not a control schedule.
 N=numel(af);hn=asRow(hn,N);vn=asRow(vn,N);an=asRow(an,N);hf=asRow(hf,N);vf=asRow(vf,N);af=asRow(af,N);
+% Keep the original scalar arithmetic at the final three-part gate and
+% at scalar membership/admission calls. Only larger batches use arrays.
+if nargin<7,finalEvaluation=false;end
+if N<=3||finalEvaluation,[B,t]=pairedPlaneReserveScalar(hn,vn,an,hf,vf,af);return;end
 B=terminalEvalBrake(hf,vf,af);t=inf(1,N);
-for k=1:N
- h=hf(k);v=vf(k);a=af(k);if ~all(isfinite([h,v,a,hn(k),vn(k),an(k)])),B(k)=-1e6;continue;end
- if B(k)>=0,t(k)=0;continue;end
- if a>0
-  disc=v*v-2*a*h;if disc<0,continue;end;r=sqrt(max(0,disc));
-  if h<0&&v>=0,tk=-2*h/(v+r);else,tk=(r-v)/a;end
- elseif a==0&&v>0,tk=max(0,-h/v);else,continue;end
- if ~isfinite(tk)||tk<0,continue;end;t(k)=tk;
- b=terminalEvalQmin(hn(k),vn(k),an(k),tk);
- if isfinite(b),B(k)=max(B(k),b);end
+valid=all(isfinite([hn;vn;an;hf;vf;af]),1);B(~valid)=-1e6;
+ready=valid&B>=0;t(ready)=0;pending=valid&~ready;
+disc=vf.^2-2*af.*hf;ix=find(pending&af>0&disc>=0);
+if ~isempty(ix)
+ r=sqrt(max(0,disc(ix)));tk=(r-vf(ix))./af(ix);stable=hf(ix)<0&vf(ix)>=0;
+ tk(stable)=-2*hf(ix(stable))./(vf(ix(stable))+r(stable));t(ix)=tk;
 end
+ix=pending&af==0&vf>0;t(ix)=max(0,-hf(ix)./vf(ix));
+ix=find(pending&isfinite(t)&t>=0);
+if ~isempty(ix)
+ tt=t(ix);h=hn(ix);v=vn(ix);a=an(ix);tr=zeros(size(tt));pos=a>0;tr(pos)=min(tt(pos),max(0,-v(pos)./a(pos)));
+ b=min(min(h,h+v.*tt+.5*a.*tt.^2),h+v.*tr+.5*a.*tr.^2);
+ good=isfinite(b);B(ix(good))=max(B(ix(good)),b(good));
+end
+t(~isfinite(t)|t<0)=inf;
 end
 
-function b=pairedPlaneHoldBound(hn,vn,an,hf,vf,af,H)
+function b=pairedPlaneHoldBound(hn,vn,an,hf,vf,af,H,finalEvaluation)
 % min over [0,H] of max of two scalar lower-bound parabolas. All minima
 % lie at an endpoint, stationary point, or intersection of the parabolas.
 % No time grid, plant rollout or optimization. Different planes may certify
 % different instants; each plane separately covers the entire rigid shape set.
 N=numel(af);hn=asRow(hn,N);vn=asRow(vn,N);an=asRow(an,N);hf=asRow(hf,N);vf=asRow(vf,N);af=asRow(af,N);b=-1e6*ones(1,N);
-for k=1:N
- h=[hn(k),hf(k)];v=[vn(k),vf(k)];a=[an(k),af(k)];if ~all(isfinite([h,v,a])),continue;end
- ts=[0,H];for i=1:2,if a(i)~=0,w=-v(i)/a(i);if w>0&&w<H,ts(end+1)=w;end;end;end
- % Normalize t by H for root conditioning, then use cancellation-safe roots.
- A=.5*(a(1)-a(2))*H^2;B=(v(1)-v(2))*H;C=h(1)-h(2);
- sc=max(abs([A B C]));if sc>0
-  A=A/sc;B=B/sc;C=C/sc;
-  if A==0
-   if B~=0,w=-C/B;if w>0&&w<1,ts(end+1)=H*w;end;end
-  else
-   disc=B*B-4*A*C;
-   if disc>=0
-    sg=1;if B<0,sg=-1;end;q=-.5*(B+sg*sqrt(disc));
-    if q==0,ws=-B/(2*A);else,ws=[q/A,C/q];end
-    for w=ws,if w>0&&w<1,ts(end+1)=H*w;end;end
-   end
-  end
- end
- z1=h(1)+v(1)*ts+.5*a(1)*ts.^2;z2=h(2)+v(2)*ts+.5*a(2)*ts.^2;b(k)=min(max(z1,z2));
+if nargin<8,finalEvaluation=false;end
+if N<=3||finalEvaluation,b=pairedPlaneHoldBoundScalar(hn,vn,an,hf,vf,af,H);return;end
+valid=all(isfinite([hn;vn;an;hf;vf;af]),1);
+% Normalize t by H for root conditioning, then use cancellation-safe roots.
+A=.5*(an-af)*H^2;B=(vn-vf)*H;C=hn-hf;sc=max(abs([A;B;C]),[],1);nz=sc>0;
+A(nz)=A(nz)./sc(nz);B(nz)=B(nz)./sc(nz);C(nz)=C(nz)./sc(nz);
+% Fixed-size array of endpoints, stationary points and intersections.
+% Invalid/out-of-interval roots are replaced by the already included t=0.
+ts=zeros(7,N);ts(2,:)=H;
+ix=an~=0;ts(3,ix)=-vn(ix)./an(ix);ix=af~=0;ts(4,ix)=-vf(ix)./af(ix);
+ix=A==0&B~=0;ts(5,ix)=H*(-C(ix)./B(ix));
+disc=B.^2-4*A.*C;ix=find(A~=0&disc>=0&nz);
+if ~isempty(ix)
+ sg=ones(size(ix));sg(B(ix)<0)=-1;q=-.5*(B(ix)+sg.*sqrt(disc(ix)));zero=q==0;
+ ts(6,ix(zero))=H*(-B(ix(zero))./(2*A(ix(zero))));
+ ts(6,ix(~zero))=H*(q(~zero)./A(ix(~zero)));ts(7,ix(~zero))=H*(C(ix(~zero))./q(~zero));
 end
+ts(~isfinite(ts)|ts<0|ts>H)=0;
+z1=hn+vn.*ts+.5*an.*ts.^2;z2=hf+vf.*ts+.5*af.*ts.^2;
+b(valid)=min(max(z1(:,valid),z2(:,valid)),[],1);
 end
 
 function d=angularArcBound(y,uj,H,c,jmin)
@@ -1704,7 +1795,7 @@ if isfinite(T)&&isfinite(ref)&&ref>0&&ref<T-1e-9
 end
 end
 
-function [T,g,h,sch,a]=selectCertificateThrustAtFixedInput(E,U,T,g,h)
+function [T,g,h,sch,a,score]=selectCertificateThrustAtFixedInput(E,U,T,g,h,score)
 % All candidates share exactly the same actual input and current state.
 % A lower parameter is committed only on a complete strict nonnegative
 % analytic gate. In particular the winning schedule is from THAT column.
@@ -1719,7 +1810,7 @@ if isfinite(g0)&&g0>=0
  if hasObstacleCertificate(E.C),count=3*numel(E.C.angularCertificate.obstacleCertificate.sep);end
  if count>0
   incumbentReserve=min(g(end-count+1:end));target=E.C.obstacleSuccessorReservePreference;
-  if incumbentReserve<target
+  if incumbentReserve<target||(~isempty(score)&&min(score(:))<0)
    priorThrust=E.terminalContext.T;
    if priorThrust>0&&priorThrust>=E.C.p.Tmin&&priorThrust<=E.C.p.Tmax&&abs(priorThrust-T)>1e-9
     Ts=unique([Ts,priorThrust],'stable');
@@ -1728,8 +1819,9 @@ if isfinite(g0)&&g0>=0
  end
  n=numel(Ts);
  if n>0
+  % Reuse the selected input's existing erosion score, without reevaluating it.
   Ec=E;Ec.nextCertificateThrust=Ts;
-  [gg,hh,~,ss]=evaluateTerminalCertificate('rows',Ec,repmat(U,1,n));
+  [gg,hh,~,ss,sensitivity]=evaluateTerminalCertificate('rows',Ec,repmat(U,1,n),true);
   good=all(isfinite(gg),1)&all(isfinite(hh),1)&all(gg>=0,1)&all(hh>=0,1);
   if count>0
    reserves=min(gg(end-count+1:end,:),[],1);
@@ -1741,8 +1833,29 @@ if isfinite(g0)&&g0>=0
     if any(improved),bestReserve=max(reserves(improved));good=improved&reserves==bestReserve;end
    end
   end
+  if count>0&&~isempty(score)&&all(isfinite(score(:)))&&~isempty(sensitivity)
+   sens=min(sensitivity,[],1);oldSensitivity=min(score(:));
+   valid=all(isfinite(gg),1)&all(isfinite(hh),1)&all(gg>=0,1)&all(hh>=0,1)&isfinite(sens);
+   % Preserve the original thrust preference once the trial reserve is met.
+   % Otherwise prefer a strictly improved reserve, at unchanged actual input.
+   if oldSensitivity>=0,good=good&valid&sens>=0;
+   else
+    good=valid&sens>oldSensitivity;
+    if any(good&sens>=0),good=good&sens>=0;
+    elseif any(good),good=good&sens==max(sens(good));end
+   end
+  end
   k=find(good,1,'first');
-  if ~isempty(k),T=Ts(k);g=gg(:,k);h=hh(:,k);sch=ss(:,k);accepted=1;end
+  if ~isempty(k)
+   T=Ts(k);g=gg(:,k);h=hh(:,k);sch=cell(size(ss,1),1);if ~isempty(sensitivity),score=sensitivity(:,k);end
+   for i=1:size(ss,1)
+    win=ss{i,1}(:,k);if any(win==0),continue;end
+    opts=Ec.terminalContext.options{i};leaf=cell(1,3);
+    for part=1:3,leaf{part}=opts{win(part)}.W;end
+    sch{i}=joinPartCertificates(leaf);
+   end
+   accepted=1;
+  end
  end
 end
 a=[old,T,n,accepted,g0,min([g(:);h(:)/.1]),1000*toc(tt)];
@@ -2111,4 +2224,204 @@ function [sp,delta,axisUpper]=axiswiseAngularEnvelope(y,a,H,G,jmin)
 % The norm chord from REV054 bounds the integral of ||y||^2.
 [sp,delta,I]=normAngularEnvelope(y,a,H,G.terminalGyroNormConstant,jmin);
 axisUpper=min(sp,abs(y+H*a)+G.terminalGyroAxisConstants*I);
+end
+
+
+function result=testExactRuntimeReuse(context,stateVector,referenceJet)
+% Offline regression only: compare cached/uncached state packs, full/indexed
+% schedule materialization and the two-output evaluator. Not a flight proof.
+C=context.C;p=C.p;[x,~]=reconstructState(stateVector,p);rr=reshape(referenceJet,4,7);
+U=[(p.m+p.ml)*p.g*[.95 1 1.05 1.1];.01 -.01 0 .02;0 .01 -.02 .01;0 0 .01 -.01];
+for withObstacle=0:1
+ Ct=C;
+ if withObstacle
+  O=ellipsoidObstacle([2;1;4],diag([.4,.8,.6]),'RUNTIME_REGRESSION');
+  W=struct('O',O,'n',[-1;0;0],'ss',contactPlaneParameter(Ct,O,[-1;0;0]),'geo',context.geometry);
+  V=W;V.n=[0;0;-1];V.ss=contactPlaneParameter(Ct,O,V.n);
+  Wpair=W;Wpair.nearPlaneOptions=V;Wpair.ticks39=0;
+  P=struct('T',Ct.certificateThrust,'N',0,'sep',{{joinPartCertificates({Wpair,V,W})}});
+  Ct.angularCertificate.active=true;Ct.angularCertificate.hasPrefix=true;
+  Ct.angularCertificate.obstacleCertificate=P;Ct.angularCertificate.prefixIndex=1;
+ end
+ E=struct('C',Ct,'x',x,'rr',rr,'scale',[(p.Tmax-p.Tmin)/2;p.tauMax]);
+ [~,~,~,~,pack]=terminalEvalMember(x,Ct);
+ fresh=terminalEvalPrepare(E,true);cached=terminalEvalPrepare(E,true,pack);
+ assert(isequaln(fresh,cached),'CBFJointSD:PackRegression','Reused terminal pack differs from full preparation.');
+ E.terminalContext=fresh;[g,h,~,schedule]=terminalEvalRows(E,U);
+ E.terminalContext=cached;[g2,h2,~,indices]=terminalEvalRows(E,U,true);
+ [g3,h3]=terminalEvalRows(E,U);
+ assert(isequaln(g,g2,g3)&&isequaln(h,h2,h3),'CBFJointSD:RowRegression','Runtime reuse changed a safety row.');
+ E.rankTerminalReserve=true;[gr,hr,~,~,score]=terminalEvalRows(E,U);
+ assert(isequal(all(g>=0,1)&all(h>=0,1),all(gr>=0,1)&all(hr>=0,1)),'CBFJointSD:ReserveRegression','Terminal sensitivity preference changed hard-gate feasibility.');
+ if withObstacle,assert(isequal(size(score),[3,size(U,2)]),'CBFJointSD:ReserveRegression','Unexpected sensitivity score dimensions.');end
+ E=rmfield(E,'rankTerminalReserve');
+ for i=1:size(schedule,1)
+  for j=1:size(schedule,2)
+   win=indices{i,1}(:,j);if any(win==0),assert(isempty(schedule{i,j}),'CBFJointSD:ScheduleRegression','Invalid schedule mismatch.');continue;end
+   leaf=cell(1,3);for part=1:3,leaf{part}=cached.options{i}{win(part)}.W;end
+   assert(isequaln(schedule{i,j},joinPartCertificates(leaf)),'CBFJointSD:ScheduleRegression','Indexed schedule differs from full schedule.');
+  end
+ end
+end
+result=true;
+end
+
+
+function report=auditCommittedTransition(stateVector,appliedInput,nextContext,nextStateVector)
+% OFFLINE ONLY: compare the committed certificate against the original plant
+% and the following estimator sample. Do not call from filterStep or commit.
+% No reference reconstruction, new obstacle admission, optimization or files.
+C=nextContext.C;p=C.p;geo=nextContext.geometry;
+[x,~]=reconstructState(double(stateVector(:)),p);
+[xObserved,~]=reconstructState(double(nextStateVector(:)),p);
+u=double(appliedInput(:));
+assert(numel(u)==4&&all(isfinite(u))&&all(physicalInputMargins(u,p)>=0), ...
+ 'CBFJointSD:AuditInput','The audited physical input must be inside its box.');
+% Exact parameter order of the existing generated 24-state plant.
+plantParameters=zeros(1,21);physical=nextContext.physicalParameters(:);
+plantParameters([1 6 7 8 9 20 21])=physical(1:7);
+assert(all(physical(8:9)==0),'CBFJointSD:AuditModel','Only the ideal fixed-parameter plant is supported.');
+opt=odeset('RelTol',1e-11,'AbsTol',1e-13,'MaxStep',C.H/8);
+[~,X]=ode45(@(~,z)with_load_model_euler_for_HL(z,u,plantParameters),[0,C.H],x,opt);
+xIdeal=X(end,:).';
+% Remove only integrator drift in redundant coordinates, exactly as in
+% reconstructState. Preserve load position/velocity and reported residual.
+q=xIdeal(19:21);w=xIdeal(22:24);
+residual=[abs(norm(q)-1);abs(q'*w);norm(xIdeal(13:15)-xIdeal(1:3)-p.L*q); ...
+ norm(xIdeal(16:18)-xIdeal(7:9)-p.L*cross(w,q))];
+q=q/norm(q);w=w-q*(q'*w);xIdeal(19:21)=q;xIdeal(22:24)=w;
+xIdeal(1:3)=xIdeal(13:15)-p.L*q;xIdeal(7:9)=xIdeal(16:18)-p.L*cross(w,q);
+ideal=readCurrentMembership(C,xIdeal,geo);observed=readCurrentMembership(C,xObserved,geo);
+report=struct('idealValid',ideal.valid,'observedValid',observed.valid, ...
+ 'idealMargins',ideal.margins,'observedMargins',observed.margins, ...
+ 'integrationResidual',residual,'idealState',xIdeal,'observedState',xObserved, ...
+ 'stateDifference',xObserved-xIdeal,'idealPlanes',zeros(0,10),'observedPlanes',zeros(0,10), ...
+ 'phase','TERMINAL');
+if hasObstacleCertificate(C)&&C.angularCertificate.prefixIndex<=C.angularCertificate.obstacleCertificate.N
+ report.phase='PREFIX';
+elseif hasObstacleCertificate(C)
+ report.idealPlanes=auditTerminalPlanes(ideal.terminalPack);
+ report.observedPlanes=auditTerminalPlanes(observed.terminalPack);
+end
+end
+
+function rows=auditTerminalPlanes(K)
+% [membership row, object index, part index, h_tail, v_tail, a_tail,
+%  h_near, v_near, a_near, B]. NaN near values mean one fixed plane.
+rad=K.G.D*K.s;cone=rad+terminalEvalAngleE(terminalEvalEnergy(K,K.T)+rad/sqrt(2));
+rows=zeros(3*numel(K.options),10);
+for i=1:numel(K.options)
+ for part=1:3
+  S=K.options{i}{K.incumbent45{i}(part)};[B,A,h]=terminalEvalReserve(S,K,K.T,rad,cone);
+  near=[NaN NaN NaN];
+  if S.pair42
+   hn=S.near.pos-terminalEvalCap(S.near,cone);
+   near=[hn(part),S.near.v,terminalEvalAcc(S.near,K.T,K.M,rad)];
+  end
+  k=3*(i-1)+part;
+  rows(k,:)=[5+k,i,part,h(part),S.tail.v,A,near,B(part)];
+ end
+end
+end
+
+function result=testPairedPlaneBatch()
+% Offline scalar-to-batch regression; no runtime diagnostics or random work.
+oldRng=rng;cleanup=onCleanup(@()rng(oldRng));rng(641,'twister'); %#ok<NASGU>
+N=12000;X=randn(6,N);X(3,1:100)=0;X(6,101:200)=0;
+X(4:6,201:300)=X(1:3,201:300);X(6,301:400)=X(3,301:400);
+X(:,401:406)=[0 0 0 -1 1 -1;0 1 -1 1 -1 1;0 0 0 1 1 -1;0 -1 0 -1 1 0;0 1 -1 0 -1 1;0 0 0 1 1 -1];
+X(1,407)=NaN;X(5,408)=Inf;X(6,409)=-Inf;
+args=num2cell(X,2);[r,t]=pairedPlaneReserve(args{:});[r0,t0]=pairedPlaneReserveScalar(args{:});
+h=pairedPlaneHoldBound(args{:},.025);h0=pairedPlaneHoldBoundScalar(args{:},.025);
+assert(isequal(isfinite(t),isfinite(t0))&&isequal(r>=0,r0>=0)&&isequal(h>=0,h0>=0),'CBFJointSD:PairRegression','Vectorized proof sign or entry-time validity changed.');
+finite=isfinite(t0);assert(all(abs(t(finite)-t0(finite))<=1e-12*(1+abs(t0(finite)))),'CBFJointSD:PairRegression','Entry times differ.');
+assert(all(abs(r-r0)<=1e-12*(1+abs(r0)))&&all(abs(h-h0)<=1e-12*(1+abs(h0))),'CBFJointSD:PairRegression','Scalar and batch bounds differ.');
+% Verify single-column behavior used by membership and prefix admission.
+for i=1:409
+ a=num2cell(X(:,i),2);[ri,ti]=pairedPlaneReserve(a{:});hi=pairedPlaneHoldBound(a{:},.025);
+ assert((ri>=0)==(r(i)>=0)&&(hi>=0)==(h(i)>=0)&&abs(ri-r(i))<=1e-12*(1+abs(ri))&&abs(hi-h(i))<=1e-12*(1+abs(hi))&&((isinf(ti)&&isinf(t(i)))||(isfinite(ti)&&isfinite(t(i))&&abs(ti-t(i))<=1e-12*(1+abs(ti)))),'CBFJointSD:PairRegression','Single/batch mismatch.');
+end
+result=struct('cases',N,'maxHoldDifference',max(abs(h-h0)),'maxReserveDifference',max(abs(r-r0)),'signMismatch',0);
+end
+
+function [B,t]=pairedPlaneReserveScalar(hn,vn,an,hf,vf,af)
+% hf,hn include the maximum support of ALL three physical parts. Future
+% acceleration lower bounds are constant only for the existence witness.
+% Earliest entry into the invariant far half-space, not a control schedule.
+N=numel(af);hn=asRow(hn,N);vn=asRow(vn,N);an=asRow(an,N);hf=asRow(hf,N);vf=asRow(vf,N);af=asRow(af,N);
+B=terminalEvalBrake(hf,vf,af);t=inf(1,N);
+for k=1:N
+ h=hf(k);v=vf(k);a=af(k);if ~all(isfinite([h,v,a,hn(k),vn(k),an(k)])),B(k)=-1e6;continue;end
+ if B(k)>=0,t(k)=0;continue;end
+ if a>0
+  disc=v*v-2*a*h;if disc<0,continue;end;r=sqrt(max(0,disc));
+  if h<0&&v>=0,tk=-2*h/(v+r);else,tk=(r-v)/a;end
+ elseif a==0&&v>0,tk=max(0,-h/v);else,continue;end
+ if ~isfinite(tk)||tk<0,continue;end;t(k)=tk;
+ b=terminalEvalQmin(hn(k),vn(k),an(k),tk);
+ if isfinite(b),B(k)=max(B(k),b);end
+end
+end
+
+function b=pairedPlaneHoldBoundScalar(hn,vn,an,hf,vf,af,H)
+% min over [0,H] of max of two scalar lower-bound parabolas. All minima
+% lie at an endpoint, stationary point, or intersection of the parabolas.
+% No time grid, plant rollout or optimization. Different planes may certify
+% different instants; each plane separately covers the entire rigid shape set.
+N=numel(af);hn=asRow(hn,N);vn=asRow(vn,N);an=asRow(an,N);hf=asRow(hf,N);vf=asRow(vf,N);af=asRow(af,N);b=-1e6*ones(1,N);
+for k=1:N
+ h=[hn(k),hf(k)];v=[vn(k),vf(k)];a=[an(k),af(k)];if ~all(isfinite([h,v,a])),continue;end
+ ts=[0,H];for i=1:2,if a(i)~=0,w=-v(i)/a(i);if w>0&&w<H,ts(end+1)=w;end;end;end
+ % Normalize t by H for root conditioning, then use cancellation-safe roots.
+ A=.5*(a(1)-a(2))*H^2;B=(v(1)-v(2))*H;C=h(1)-h(2);
+ sc=max(abs([A B C]));if sc>0
+  A=A/sc;B=B/sc;C=C/sc;
+  if A==0
+   if B~=0,w=-C/B;if w>0&&w<1,ts(end+1)=H*w;end;end
+  else
+   disc=B*B-4*A*C;
+   if disc>=0
+    sg=1;if B<0,sg=-1;end;q=-.5*(B+sg*sqrt(disc));
+    if q==0,ws=-B/(2*A);else,ws=[q/A,C/q];end
+    for w=ws,if w>0&&w<1,ts(end+1)=H*w;end;end
+   end
+  end
+ end
+ z1=h(1)+v(1)*ts+.5*a(1)*ts.^2;z2=h(2)+v(2)*ts+.5*a(2)*ts.^2;b(k)=min(max(z1,z2));
+end
+end
+
+
+function result=testSparseResidualBasis(context,stateVector,referenceJet)
+% Offline regression against direct HLC DAG and the original 40-node basis.
+% The 25-term basis is algebraically exact for this particular emitted DAG.
+C=context.C;p=C.p;[x,~]=reconstructState(stateVector,p);rr=reshape(referenceJet,4,7);
+oldRng=rng;cleanup=onCleanup(@()rng(oldRng));rng(2540,'twister'); %#ok<NASGU>
+D=C.residualInterpolation;A=[zeros(3,1),eye(3),-eye(3),[1;1;0],[1;0;1],[0;1;1]];
+z40=[repelem([-1,-.5,.5,1],10);repmat(A,1,4)];V40=fullResidualBasisReference(z40);U40=D.center+D.scale.*z40;
+maxRelativeValueError=0;maxRelativeJacobianError=0;
+for j=1:80
+ xt=x;xt(4:6)=.5*randn(3,1);xt(10:12)=2*randn(3,1);q=[.3*randn(2,1);-1];q=q/norm(q);w=randn(3,1);xt(19:21)=q;xt(22:24)=w-q*(q'*w);xt(13:18)=randn(6,1);rt=rr+randn(4,7);
+ E=struct('C',C,'x',xt,'rr',rt,'center',D.center,'scale',D.scale);E.residualPolynomial=constructResidualPolynomial(E);
+ P40=CBF_REAL_JOINT_SD_HLC_RESIDUAL(xt,U40,p,C.H,rt,C.gain{:})/V40;
+ Z=3*rand(4,12)-1.5;U=D.center+D.scale.*Z;
+ direct=CBF_REAL_JOINT_SD_HLC_RESIDUAL(xt,U,p,C.H,rt,C.gain{:});r=evaluateResidualPolynomial(E,U);r40=P40*fullResidualBasisReference(Z);
+ denom=max(1,max(abs(direct),[],2));err=max([abs(r-direct)./denom,abs(r-r40)./denom],[],'all');maxRelativeValueError=max(maxRelativeValueError,err);
+ [~,J]=evaluateResidualPolynomial(E,U(:,1));[~,dV40]=fullResidualBasisReference(Z(:,1));J40=P40*dV40;
+ eJ=max(abs(J-J40)./max(1,max(abs(J40),[],2)),[],'all');maxRelativeJacobianError=max(maxRelativeJacobianError,eJ);
+end
+assert(maxRelativeValueError<1e-9&&maxRelativeJacobianError<1e-9,'CBFJointSD:SparseResidualRegression','25-node basis disagrees with the direct residual or 40-node Jacobian.');
+result=struct('states',80,'inputEvaluations',960,'interpolationNodes',size(D.z,2),'conditionNumber',D.cond,'maxRelativeValueError',maxRelativeValueError,'maxRelativeJacobianError',maxRelativeJacobianError);
+end
+
+function [V,dV]=fullResidualBasisReference(z)
+t=z(1,:);a=z(2,:);b=z(3,:);c=z(4,:);o=ones(size(t));n=zeros(size(t));
+L=[o;t;t.^2;t.^3];Q=[o;a;b;c;a.^2;b.^2;c.^2;a.*b;a.*c;b.*c];
+N=size(z,2);V=reshape(reshape(Q,10,1,N).*reshape(L,1,4,N),40,N);
+if nargout>1
+ assert(N==1,'D polynomial Jacobian expects one point');dV=zeros(40,4);
+ dV(:,1)=reshape(Q*[0,1,2*t,3*t^2],40,1);
+ dQ=[n,n,n;o,n,n;n,o,n;n,n,o;2*a,n,n;n,2*b,n;n,n,2*c;b,a,n;c,n,a;n,c,b];
+ for k=1:3,dV(:,k+1)=reshape(dQ(:,k)*L.',40,1);end
+end
 end

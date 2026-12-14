@@ -23,5 +23,10 @@ inputSelectionMethod=1;if cfg.cbfId==7,inputSelectionMethod=4;end
 cfg.jointZoh=struct('samplePeriod',cfg.dt,'inputSelectionMethod',inputSelectionMethod,'geometryMode',geometryMode, ...
  'bodyTiltLimitDeg',bodyTiltLimitDeg,'cableTiltLimitDeg',cableTiltLimitDeg,'sensorRadiusM',sensorRadiusM,'geometryOptions',geometryOptions, ...
  'inputLowerBound',[],'inputUpperBound',[],'hlcGains',[],'referenceJet',[]);
+% Experimental successor sensitivity preference, not an EKF error bound.
+% Position [m], normal velocity [m/s], acceleration [m/s^2]. Zero disables.
+cfg.jointZoh.terminalReserveError=[1e-3;1e-3;1e-3];
+if isfield(cfg.schemeOptions,'terminalReserveError'),cfg.jointZoh.terminalReserveError=cfg.schemeOptions.terminalReserveError(:);end
+validateattributes(cfg.jointZoh.terminalReserveError,{'numeric'},{'real','finite','nonnegative','numel',3});
 cfg.jointSampledDataContext=[];cfg.jointSampledDataPreviousInput=[];
 end
