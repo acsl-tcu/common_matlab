@@ -26,9 +26,9 @@ classdef HLC_HINF_SUSPENDED_LOAD < handle
                 obj.useHinf = logical(useHinf);
             end
             if obj.useHinf
-                fprintf("このcontrollerはHLC_HINF_SUSPENDED_LOAD");   % H∞
+                fprintf("このcontrollerはHLC_HINF_SUSPENDED_LOADでH∞制御");   % H∞
             else
-                fprintf("このcontrollerはHLC_SUSPENDED_LOAD");        % LQR
+                fprintf("このcontrollerはHLC_HINF_SUSPENDED_LOADでLQR");        % LQR
             end
         end
 
