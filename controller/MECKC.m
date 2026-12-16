@@ -14,11 +14,13 @@ classdef MECKC < handle
 
     end
     properties (Constant)
-        GAIN_FILE = '4reiki_last_KL_err_20261106_173753_gain_controllable_dlqr_R_95_20261117_084919_857.mat';
+        GAIN_FILE = '4reiki_last_KL_err_20261106_173753_gain_controllable_dlqr_QW_0p5_R_95_20261119_172222_850.mat';
+        % GAIN_FILE = '4reiki_last_LYKL_err_20261106_163610_gain_controllable_dlqr_QW_0.5_R_10_20261119_173557_829';
     end
 
     properties
         K_full
+        disturbanceFcn = @(t) zeros(4,1)
     end
 
     methods
@@ -61,7 +63,7 @@ classdef MECKC < handle
                 ~isempty(varargin{3}.Data.agent.controller.result);
 
             if logger_ready
-                % 直前の入力（励起入力込み）
+                % 直前の制御指令（MEC補償込み、プラント外乱を除く）
                 obj.pre_input = varargin{3}.Data.agent.controller.result{end}.input;
 
                 % 直前の状態
@@ -164,7 +166,9 @@ classdef MECKC < handle
             % obj.result.delta_u = max(-3, min(3, delta_u_raw));
 
             % 補償入力オン
-            obj.result.delta_u = -obj.K_full*e;
+            obj.result.delta_u = -obj.K_full*e; %元々こっち
+            % obj.result.delta_u = obj.K_full*e; %後でこっちやる！
+            
 
             % obj.result.delta_u = excitation_sweep_cos(t);  % 4入力励起オン
 
@@ -182,6 +186,8 @@ classdef MECKC < handle
             %% 最終入力
             obj.result.input = varargin{5}.controller.result.input + obj.result.delta_u;
 
+            obj.result.disturbance = obj.disturbanceFcn(t);
+            obj.result.plantInput = obj.result.input + obj.result.disturbance;
             result = obj.result;
         end
     end

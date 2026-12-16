@@ -25,6 +25,7 @@ classdef MODEL_CLASS < dynamicprops & handle
     noise
     fig
     self
+    inputField = 'input' % controller.result field used by this model
   end
 
   properties %(Access=private)
@@ -105,7 +106,11 @@ classdef MODEL_CLASS < dynamicprops & handle
         result = [];
         return
       end
-      u = obj.self.controller.result.input;
+      if isfield(obj.self.controller.result, obj.inputField)
+        u = obj.self.controller.result.(obj.inputField);
+      else
+        u = obj.self.controller.result.input;
+      end
       if isempty(obj.param)
         obj.param = obj.self.parameter.get("all","row");%varargin{5}.parameter.get();
       end

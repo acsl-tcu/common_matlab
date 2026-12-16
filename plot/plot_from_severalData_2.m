@@ -14,12 +14,12 @@ clc;
 
 % defaults.target = ["p1-p2-p3","input","controller.result.delta_u1","controller.result.delta_u2:4"];
 defaults.target = [
-    "p1-p2-p3",...
+    "p1-p2",...
     ... "input",...
-    "controller.result.delta_u1",...
-    "controller.result.delta_u2",...
-    "controller.result.delta_u3",...
-    "controller.result.delta_u4",...
+    % "controller.result.delta_u1",...
+    % "controller.result.delta_u2",...
+    % "controller.result.delta_u3",...
+    % "controller.result.delta_u4",...
 
     ..."controller.result.delta_u2:4"...
     ];
@@ -293,12 +293,20 @@ elseif startsWith(target,"w"), label="Angular velocity [rad/s]";
 
 elseif contains(target,"delta_u")
     if endsWith(target,"delta_u1")
-        label="Excitation Input [N]";
+        label="Compensation thrust [N]";
     elseif ~isempty(regexp(char(target),'delta_u[234]$','once')) ...
             || endsWith(target,"delta_u2:4")
-        label="Excitation Input [Nm]";
+        label="Compensation torque [Nm]";
     else
-        label="Excitation Input [N], [Nm]";
+        label="Compensation input [N], [Nm]";
+    end
+elseif contains(target,"disturbance")
+    if endsWith(target,"disturbance1")
+        label="Disturbance thrust [N]";
+    elseif endsWith(target,"2:4")
+        label="Disturbance torque [Nm]";
+    else
+        label="Disturbance [N], [Nm]";
     end
 elseif contains(target,"input")
     if endsWith(target,"input1")
@@ -308,7 +316,8 @@ elseif contains(target,"input")
     else
         label="Input [N], [Nm]";
     end
-    %---------------------------励起入力プロtt-------------------------------
+else
+    label=target;
 end
 end
 

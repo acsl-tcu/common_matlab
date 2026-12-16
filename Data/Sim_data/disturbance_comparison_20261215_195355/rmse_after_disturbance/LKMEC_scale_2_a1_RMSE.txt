@@ -1,0 +1,6 @@
+File: C:\Users\yuriy\github\common_matlab\Data\Sim_data\disturbance_comparison_20261215_195355\LKMEC_scale_2.mat
+Phase: f
+p RMSE: 0.000581331 0.00716559 4.70243e-05 (valid 399/399)
+sum = 0.00779395
+v RMSE: 0.00167752 0.00886884 0.000348571 (valid 399/399)
+sum = 0.0108949

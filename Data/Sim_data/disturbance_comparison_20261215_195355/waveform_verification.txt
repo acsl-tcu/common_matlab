@@ -1,0 +1,6 @@
+scale=0 matching_samples=1600 max_disturbance_difference=0
+scale=0.25 matching_samples=1600 max_disturbance_difference=0
+scale=0.5 matching_samples=1600 max_disturbance_difference=0
+scale=1 matching_samples=120 max_disturbance_difference=0
+scale=2 matching_samples=91 max_disturbance_difference=0
+scale=4 matching_samples=85 max_disturbance_difference=0

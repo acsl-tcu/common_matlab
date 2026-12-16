@@ -12,8 +12,8 @@ ts = 0; % initial time
 dt = 0.025; % sampling period
 te = 65; % terminal time
 time = TIME(ts,dt,te); % instance of time class
-in_prog_func = @(app) dfunc(app); % in progress plot
-post_func = @(app) dfunc(app); % function working at the "draw button" pushed.
+in_prog_func = @plot_sim_mec_k; % in progress plot
+post_func = @plot_sim_mec_k; % function working at the "draw button" pushed.
 % motive = Connector_Natnet_sim(1, dt); % imitation of Motive camera (motion capture system)
 logger = LOGGER(1, size(ts:dt:te, 2), 0, [],[]); % instance of LOOGER class for data logging
 logger.display_func = @(agent, time) build_display_vector(agent, time);
@@ -47,17 +47,11 @@ nominal_plant_parameters = plant_model.param.param;
 % plant_model.param.param(7) = 0.21; % 
 
 % dataset確認するときこっち
-plant_model.param.param(6) = 0.2; % 0.18<jx,jy<0.22ぐらいが良き
-plant_model.param.param(7) = 0.2; % 
+% plant_model.param.param(6) = 0.2; % 0.18<jx,jy<0.22ぐらいが良き
+% plant_model.param.param(7) = 0.2; % 
 
-
-% agent.parameter = DRONE_PARAM("DIATONE", "jx", 0.185);
-% agent.parameter = DRONE_PARAM("DIATONE", "jy", 0.185);
-% plant_model.param.param(8) = 0.6; % 0.18 < jzぐらいが良き
-% plant_model.param.param(10) = 0.6; % ５％減->0.028595
-% plant_model.param.param(13) = 0.3;
-% plant_model.param.param(14) = 0.008;
 agent.plant = MODEL_CLASS(agent,plant_model);
+agent.plant.inputField = 'plantInput';
 % agent.plant = MODEL_CLASS(agent,Model_EulerAngle(dt, initial_state, 1));
 % agent.plant = MODEL_CLASS(agent,Model_Quat13(dt, initial_state, 1)); % Model_Quat13
 %===================================================================================================================================================
@@ -70,17 +64,16 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF(agent,dt,MODE
 
 
 trajectory_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1.0},4};
+% trajectory_args = {"gen_ref_for_hovering", {"position", [0;0;1]}};
+% trajectory_args = {"gen_ref_star", {"freq",-10,"center",[0;0;1],"radius",1.0}};
+% trajectory_args = {"gen_ref_p2p", {"p0",[0;0;1],"pf",[1;1;1],"T",10}};
+% trajectory_args = {"gen_ref_spline", {"point",17,"order",3,"filename",4,"ManualSetting",0,"point_dt",5,}};
+% trajectory_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1.0},4}; % 最後は微分回数(ドローンだけの時は4，他は他に合わせる)
+% trajectory_args = {"gen_ref_lemniscate",{"freq",10,"orig",[0;0;1],"radius",1.0,"phase",0.0,"x",1},4}; % 最後は微分回数(ドローンだけの時は4，他は他に合わせる)
+% trajectory_args = {"gen_ref_square", {"T",10}};
+% trajectory_args = {"gen_ref_saddle", {"freq",10,"center",[0;0;1],"radius",[1 1 0.5],"phase",0}}; % これ位相ずらす必要あるんかな…
+
 agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,trajectory_args));
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_for_hovering", {"position", [0;0;1]}}));
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_star", {"freq",-10,"center",[0;0;1],"radius",1.0}}));
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_p2p", {"p0",[0;0;1],"pf",[1;1;1],"T",10}}));
-% agent.reference.set_function_cltass("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_spline", {"point",17,"order",3,"filename",4,"ManualSetting",0,"point_dt",5,}}));
-
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1.0},4}));%最後は微分回数(ドローンだけの時は4，他は他に合わせる)
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_lemniscate",{"freq",-10,"orig",[0;0;1],"radius",1.0,"phase",0.0,"x",1},4}));%最後は微分回数(ドローンだけの時は4，他は他に合わせる)
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_square", {"T",10}}));
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle", {"freq",10,"center",[0;0;1],"radius",[1 1 0.5],"phase",0}}));%これ位相ずらす必要あるんかな…
-
 
 % agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_random", {"T",32,"start",[0;0;0.6],"seed",42}}));%seedを固定すると同じ軌道，外すとランダム軌道
 % % % これ使うやつ↓
@@ -109,143 +102,46 @@ agent.cha_allocation.l.reference="landing";
 agent.controller.set_function_class("nominal", HLC(agent,Controller_HL(dt)));
 
 agent.controller.set_function_class("mec", MECKC(agent,Controller_HL(dt)));
+% Optional experiment settings are applied after each automatic reset.
+if isfield(Setting, 'mecGainFile')
+    gainData = load(Setting.mecGainFile, 'K_full');
+    agent.controller.mec.K_full = gainData.K_full;
+end
+if isfield(Setting, 'disableMEC') && Setting.disableMEC
+    agent.controller.mec.K_full(:) = 0;
+end
+% agent.controller.mec.disturbanceFcn = @excitation_sweep_cos;
+if isfield(Setting, 'disturbanceScale')
+    scale = Setting.disturbanceScale;
+    agent.controller.mec.disturbanceFcn = @(t) scale * experiment_disturbance_sweep(t);
+end
+agent.controller.mec.disturbanceFcn = @(t) zeros(4,1); % 外乱オフ
 
-%　agent.controller.mec=MECKC(agent,Controller_HL(dt));
+% agent.controller.mec=MECKC(agent,Controller_HL(dt));
 % agent.controller.nominal = FUNCTIONAL_HLC_SERVO(agent,Controller_FHL_Servo(dt));
 % agent.controller.mec=MECKC(agent,Controller_FHL_Servo(dt));
-agent.cha_allocation.controller=["nominal","mec"];%cha_allocationにコントローラー登録
-% agent.cha_allocation.a.controller
-% agent.cha_allocation.t.controller
-% agent.cha_allocation.f.controller
-% agent.cha_allocation.l.controller
+% agent.cha_allocation.controller=["nominal","mec"];%cha_allocationにコントローラー登録
+agent.cha_allocation.a.controller = "nominal";
+agent.cha_allocation.t.controller = "nominal";
+agent.cha_allocation.f.controller = ["nominal", "mec"];
+% agent.cha_allocation.f.controller = "nominal";
+agent.cha_allocation.l.controller = "nominal";
 % 自動保存名に使用する、この試行の設定。
 Setting.auto_save.trajectory = erase(agent.reference.time_varying.generator_name, "gen_ref_");
 Setting.auto_save.model_indices = find(plant_model.param.param ~= nominal_plant_parameters);
 Setting.auto_save.model_values = plant_model.param.param(Setting.auto_save.model_indices);
-Setting.auto_save.gain_file = string(MECKC.GAIN_FILE);
-if ~any(agent.cha_allocation.controller == "mec") || ~any(agent.controller.mec.K_full(:))
+if isfield(Setting, 'mecGainFile')
+    Setting.auto_save.gain_file = string(Setting.mecGainFile);
+else
+    Setting.auto_save.gain_file = string(MECKC.GAIN_FILE);
+end
+if ~any(agent.cha_allocation.f.controller == "mec") || ~any(agent.controller.mec.K_full(:))
     Setting.auto_save.method = "HL";
 elseif contains(upper(Setting.auto_save.gain_file), "LYKL")
     Setting.auto_save.method = "LKMEC";
 else
     Setting.auto_save.method = "KMEC";
 end
-
-function dfunc(app)
-app.logger.plot({1, "p", "er"},"ax",app.UIAxes,"xrange",[app.time.ts,app.time.te],"fig_num",1);
-% app.logger.plot({1, "q", "e"},"xrange",[app.time.ts,app.time.te],"fig_num",2);
-% app.logger.plot({1, "v", "er"},"xrange",[app.time.ts,app.time.te],"fig_num",3);
-% app.logger.plot({1, "input1", ""}, "xrange",[app.time.ts,app.time.te],"fig_num",4);%スラスト
-% app.logger.plot({1, "input2:4", ""}, "xrange",[app.time.ts,app.time.te],"fig_num",5);
-% app.logger.plot({1, "controller.result.input", ""}, "xrange",[app.time.ts,app.time.te],"fig_num",6);
-% app.logger.plot({1, "controller.result.delta_u", ""}, "xrange",[app.time.ts,app.time.te],"fig_num",7);
-% まず普通に描画
-app.logger.plot({1, "controller.result.input", ""}, "xrange",[app.time.ts,app.time.te], "fig_num",6);
-
-app.logger.plot({1, "controller.result.delta_u", ""}, ...
-    "xrange",[app.time.ts,app.time.te], ...
-    "fig_num",7);
-%======================================================================================================
-% ===== Figure 6 : Total input =====
-ax6 = findobj(figure(6), 'Type', 'axes');
-h6  = findobj(ax6(1), 'Type', 'line');
-
-% 各信号について「絶対値の最大値」を調べる
-maxVal6 = arrayfun(@(h) max(abs(h.YData)), h6);
-
-% 一番大きい信号を選択
-[~, idx6] = max(maxVal6);
-
-t_total = h6(idx6).XData;
-T_total = h6(idx6).YData;
-
-% Figure 7 : excitation input
-ax7 = findobj(figure(7), 'Type', 'axes');
-h7  = findobj(ax7(1), 'Type', 'line');
-
-% 振幅が最大のlineをTexとして選択
-amp = arrayfun(@(h) max(abs(h.YData)), h7);
-[~, idx] = max(amp);
-
-t_ex = h7(idx).XData;
-T_ex = h7(idx).YData;
-
-% サンプリング周期確認
-dt_total = median(diff(t_total));
-dt_ex    = median(diff(t_ex));
-
-fprintf('dt_total = %.6f s\n', dt_total);
-fprintf('dt_ex    = %.6f s\n', dt_ex);
-
-% 時刻が同じならそのまま引く
-T_ctrl = T_total - T_ex;
-
-% 3つを分けて表示
-figure(8);
-clf;
-
-subplot(3,1,1)
-plot(t_total, T_ctrl)
-grid on
-ylabel('T_{ctrl}')
-title('Controller input')
-
-subplot(3,1,2)
-plot(t_ex, T_ex)
-grid on
-ylabel('T_{ex}')
-title('Excitation input')
-
-subplot(3,1,3)
-plot(t_total, T_total)
-grid on
-ylabel('T_{total}')
-xlabel('Time [s]')
-title('Total input')
-
-%================================================================================================
-% figure(10);
-% clf;
-% hold on;
-% 
-% plot(t_total, T_ctrl, '-',  'LineWidth', 1.5);
-% plot(t_ex,    T_ex+7.271,   '--', 'LineWidth', 1.5);
-% 
-% grid on;
-% xlabel('Time [s]');
-% ylabel('Input');
-% legend('T_{ctrl}', 'T_{ex}');
-% title('Controller input and excitation input');
-% 
-% hold off;
-%==================================================================================================-
-
-% app.logger.plot({{1, "controller.result.z_p_forward", ""},{1, "controller.result.z_n_forward", "s"}}, "xrange",[app.time.ts,app.time.te], "fig_num", 13);
-% app.logger.plot({{1, "controller.result.z_p_back", ""},{1, "controller.result.z_n_back", "s"}}, "xrange",[app.time.ts,app.time.te], "fig_num", 14);
-
-% app.logger.plot({1, "p1-p2", "er"},"color", 0,"fig_num",8);
-app.logger.plot({1, "p1-p2-p3", "er"},"color",0,"fig_num",9);
-% % % 刻み時間描画
-%  t0id = find(app.logger.Data.phase==97,1,'last')+1;
-% teid = find(app.logger.Data.phase==0,1,'first')-1;
-% dt = diff(app.logger.Data.t(t0id:teid));
-% t = app.logger.Data.t(t0id:teid-1);
-% figure(100)
-% ax = gca;
-% [t,dt];
-% plot(t,dt);
-% hold on
-% yline(0.025)
-% hold off
-% grid on
-% legend("dt","25 ms")
-
-% % set(ax.XAxis, fontsize=FS-2)
-% % set(ax.YAxis, fontsize=FS-2)
-% % set(ax.Legend, 'FontSize',FS-4);
-end
-
-
 
 function v = build_display_vector(agent, time)
 % コンソール表示用の文字列を作る。
@@ -263,4 +159,24 @@ else
 end
 u = agent(idx).controller.result.input;
 v = sprintf("%c %.3f : R [%7.3f,%7.3f,%7.3f] : P [%7.3f,%7.3f,%7.3f] : U [%7.3f,%7.3f,%7.3f,%7.3f]",agent(idx).cha, time.t, xd(1:3)', p', u');
+end
+
+function disturbance = excitation_sweep_cos(t)
+% Deterministic thrust and body-torque disturbance, sampled at simulation time.
+amplitude = [1; 0.1; 0.1; 0.1];
+startHz = [0.1; 0.2; 0.3; 0.4];
+endHz = [2.0; 1.8; 1.6; 1.4];
+startTime = 7;
+endTime = 47;
+rampTime = 2;
+if t < startTime || t >= endTime
+    disturbance = zeros(4,1);
+    return
+end
+elapsed = t - startTime;
+sweepRate = (endHz - startHz) / (endTime - startTime);
+phase = 2*pi*(startHz*elapsed + 0.5*sweepRate*elapsed^2);
+rampFraction = min([elapsed/rampTime, (endTime-t)/rampTime, 1]);
+envelope = 0.5*(1 - cos(pi*rampFraction));
+disturbance = amplitude .* envelope .* cos(phase);
 end

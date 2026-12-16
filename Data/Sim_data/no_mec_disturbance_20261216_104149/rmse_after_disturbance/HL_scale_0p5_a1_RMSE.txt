@@ -1,0 +1,6 @@
+File: C:\Users\yuriy\github\common_matlab\Data\Sim_data\no_mec_disturbance_20261216_104149\HL_scale_0p5.mat
+Phase: f
+p RMSE: 0.000281466 0.000390099 1.17848e-05 (valid 399/399)
+sum = 0.000683351
+v RMSE: 0.00024347 0.000466812 8.71086e-05 (valid 399/399)
+sum = 0.00079739
