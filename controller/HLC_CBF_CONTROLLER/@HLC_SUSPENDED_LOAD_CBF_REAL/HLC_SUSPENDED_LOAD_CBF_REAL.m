@@ -23,7 +23,7 @@ methods
             cbfId = 0;
         end
     
-        if ismember(cbfId,[6 7])
+        if ismember(cbfId,[6 7 8 9])
             schemeOptions=struct();if ~isempty(varargin),schemeOptions=varargin{1};end
             physicalParameters=[self.parameter.get(["mass", "jx", "jy", "jz", "gravity", "loadmass", "cableL"]), 0, 0];
             obj.cbfConfig = CBF_REAL_INIT(cbfId,param,physicalParameters,schemeOptions,self);
@@ -112,6 +112,14 @@ methods
             if numel(varargin)>=2 && strcmp(char(varargin{2}),'0')
                 phase='0';
             end
+            if ismember(cfg.cbfId,[8 9])
+                cfg.rpiRequest=[];
+                if strcmp(phase,'f')&&isfield(ref,'rpiRequest')
+                    req=ref.rpiRequest;
+                    assert(~isempty(varargin)&&abs(req.time-double(varargin{1}.t))<=1e-8,'CBFRPI:StaleReference','The requested reference timestamp is stale.');
+                    cfg.rpiRequest=req;
+                end
+            end
             [cfg,newResult,bypass]=cfg.lifecycleFcn('prepare',cfg,obj.result,tmp,x,xd,phase,obj.lastAppliedInput);
             obj.result=newResult;
             assert(~strcmp(phase,'0')||bypass,'CBFReal:PreviewContract', ...
@@ -121,9 +129,49 @@ methods
                 result=obj.result;return
             end
         end
-        cbfOut = CBF_REAL_DISPATCH( ...
-            obj.self, cfg, ...
-            x, tmp, P, Param.dt, varargin{:});
+        % RPI + LOCAL_EXP_C6 only: read-only nominal trial. Reuse the exact
+        % accepted proposal; never commit the trial or run the accepted hold twice.
+        releaseAccepted=false;releaseMs=0;cbfOut=[];
+        if ismember(cfg.cbfId,[8 9])&&~isempty(cfg.rpiRequest)&&cfg.rpiRequest.trial
+            rt=tic;trialCfg=cfg;trialXd=cfg.rpiRequest.base(:);
+            trialXd(4:4:28)=xd(4:4:28); % same yaw branch as issued jet
+            [trialRaw,rc]=obj.rpiNominalInput(x,trialXd,P);
+            if isreal(trialRaw)&&all(isfinite(trialRaw))&&isfinite(rc)&&rc>0&& ...
+                    all(trialRaw>=cfg.rpi.D.lo&trialRaw<=cfg.rpi.D.hi)
+                trialCfg.rpiIssued=trialXd;
+                trialOut=CBF_REAL_DISPATCH(obj.self,trialCfg,x,trialRaw,P,Param.dt,varargin{:});
+                if trialOut.success&&trialOut.info.stepReport.direct&&isequal(trialOut.input,trialRaw)
+                    cbfOut=trialOut;cfg=trialCfg;tmp=trialRaw;xd=trialXd;
+                    obj.result.tmp=tmp;releaseAccepted=true;
+                end
+            end
+            releaseMs=1000*toc(rt);
+        end
+        if isempty(cbfOut)
+            cbfOut = CBF_REAL_DISPATCH(obj.self,cfg,x,tmp,P,Param.dt,varargin{:});
+        end
+        if ismember(cfg.cbfId,[8 9])&&~isempty(cfg.rpiRequest)&&cbfOut.success
+            req=cfg.rpiRequest;
+            cbfOut.info.trajectoryActive=req.active&&~releaseAccepted;
+            cbfOut.info.trajectoryNearCount=req.nearCount;
+            cbfOut.info.trajectoryLastTrial=req.lastTrial;
+            cbfOut.info.trajectoryReleaseAccepted=releaseAccepted;
+            cbfOut.info.releaseTrialMs=releaseMs;
+            % Publish the ACTUAL issued reference, not the unexecuted trial.
+            % Reference logging is updated only on a successful direct trial.
+            if releaseAccepted
+                st=state_copy(ref.state);st.xd=req.base;st.p=req.base(1:3);st.v=req.base(5:7);
+                ref.state=st;ref.cbfTraj.after28=req.base;ref.cbfTraj.afterXd=req.base;
+                ref.cbfTraj.delta28=zeros(28,1);ref.cbfTraj.signedCarryPosition=zeros(3,1);
+                ref.cbfTraj.signedCarryVelocity=zeros(3,1);ref.cbfTraj.mode='NOMINAL';
+                ref.cbfTraj.sourceStatus='LOCAL_EXP_C6_RELEASE_ACCEPTED';ref.cbfTraj.returnAllowed=true;
+                ref.cbfTraj.releaseAccepted=true;
+            end
+            ref.cbfTraj.releaseTrialMs=releaseMs;
+            ref.cbfTraj.elapsedMs=ref.cbfTraj.elapsedMs+releaseMs;
+            ref.cbfTraj.trajectoryOnlyMs=ref.cbfTraj.trajectoryOnlyMs+releaseMs;
+            obj.self.reference.result=ref;
+        end
         
         % CBF診断情報をLOGGERへ渡す
         obj.result.cbf = cbfOut.info;
@@ -207,6 +255,18 @@ methods
         obj.result.x = x;
         result = obj.result;
 
+    end
+
+    function [u,rc]=rpiNominalInput(obj,x,Y,P)
+        % Read-only evaluation for one release trial; same HLC arithmetic.
+        Param=obj.param;
+        vf=obj.Vfd_SuspendedLoadxyDst(Param.dt,x,Y',Param.F1);
+        vs=obj.Vs_SuspendedLoadxyDst(x,Y',vf,P,Param.F2,Param.F3,Param.F4);
+        uf=obj.Uf_SuspendedLoadxyDst(x,Y',vf,P);
+        beta=obj.Beta2_SuspendedLoadxyDst(x,Y',vf,P);
+        a2=obj.V2_alpha2_SuspendedLoadxyDst(x,Y',vf,vs',P);
+        rc=rcond(beta);u=[NaN;NaN;NaN;NaN];
+        if isfinite(rc)&&rc>0,u=[uf(1);beta\a2];end
     end
 
     function stageApplication(obj,cfg,phase)

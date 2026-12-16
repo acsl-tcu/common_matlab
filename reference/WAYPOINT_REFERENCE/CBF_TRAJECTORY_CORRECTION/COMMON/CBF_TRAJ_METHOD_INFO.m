@@ -1,7 +1,7 @@
 function info=CBF_TRAJ_METHOD_INFO(method)
 % Public selection names. Select once before a simulation run.
 if nargin==0
-    info=["NONE","STALL_GUIDE","DAMPED_RETURN","PROGRESS_RETURN","HLC_LAYER_DECOUPLED"];
+    info=["NONE","STALL_GUIDE","DAMPED_RETURN","PROGRESS_RETURN","HLC_LAYER_DECOUPLED","LOCAL_EXP_C6"];
     return
 end
 assert((ischar(method)&&isrow(method))||(isstring(method)&&isscalar(method)), ...

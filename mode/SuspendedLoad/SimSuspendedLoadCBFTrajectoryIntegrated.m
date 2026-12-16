@@ -8,10 +8,14 @@ cbfMode = 0;    % 0: 実入力CBF
 %%-----CBF診断表示設定-------
 cbfDiagConsole = true;  % 実行中の表示
 cbfDiagGraphs  = true;  % 終了後のグラフ
-% 新方式は6=A, 7=D1。H01/H06は飛行前に選択。
+% 6/7: 従来の sampled-data A/D1、8/9: 新 RPI A/D1（飛行前固定）
+realCBFId = 9; % 8=ROBUST_POSITIVE_INVARIANCE_A, 9=ROBUST_POSITIVE_INVARIANCE_D1
+rpiPayloadMassInterval = [0.132,0.144]; % 事前に宣言する質量区間（推定値で中心を移動しない）
+rpiStateSource = "ESTIMATE"; % SIM_TRUTH はシミュレーションの切り分け専用
 realCBFGeometryMode = 1;
 % 検知半径 [m]（CBF事前準備とセンサに共通の値）
 raSensorRadiusM = 5.0;
+if cbfMode==0&&ismember(realCBFId,[8 9]),raSensorRadiusM=10.0;end
 %%-----軌道修正方式の設定-------
 % "NONE"                : 軌道修正なし（CBFは別設定）
 % "STALL_GUIDE"         : 従来方式（停滞誘導・適応的進行調整）
@@ -19,10 +23,16 @@ raSensorRadiusM = 5.0;
 % "PROGRESS_RETURN"     : 回避中の進行速度補正・段階的復帰
 % "HLC_LAYER_DECOUPLED" : HLC階層間干渉抑制（飛行前に実際のHLC設定から計算）
 % 新3方式は実入力CBF ID3・dt=0.025 sのSim検証用。
-trajCorrectionMethod = "HLC_LAYER_DECOUPLED";
+% "LOCAL_EXP_C6"        : 新RPI専用、解析的C6局所修正・認証付き解除
+trajCorrectionMethod = "LOCAL_EXP_C6";
 trajMethodInfo = CBF_TRAJ_METHOD_INFO(trajCorrectionMethod);
 trajCorrectionMethod = string(trajMethodInfo.name);
 trajCorrectionEnabled = trajMethodInfo.enabled;
+if cbfMode==0&&ismember(realCBFId,[8 9])
+    assert(ismember(trajCorrectionMethod,["NONE","LOCAL_EXP_C6"]),'CBFTraj:RPICompatibility','For RPI select NONE or LOCAL_EXP_C6.');
+else
+    assert(trajCorrectionMethod~="LOCAL_EXP_C6",'CBFTraj:RPIRequired','LOCAL_EXP_C6 requires RPI CBF ID 8 or 9.');
+end
 assert(cbfMode == 0 || ~trajCorrectionEnabled, ...
     'CBFTraj:VirtualUnsupported', ...
     '仮想入力CBFでは軌道修正方式をNONEにしてください。');
@@ -109,9 +119,11 @@ hlcParam = Controller_HL_Suspended_Load(dt, agent);
 
 switch cbfMode
     case 0
-        realCBFId = 7; % 0=OFF, 1=ZOH joint, 2=XY cable, 3=existing ID3, 4=JOINT ZOH A, 5=JOINT ZOH D1
-        % 6=JOINT SAMPLED DATA A, 7=JOINT SAMPLED DATA D1 (REV063)
-        if ismember(realCBFId,[6 7])
+        if ismember(realCBFId,[8 9])
+            rpiOptions=struct('payloadMassInterval',rpiPayloadMassInterval,'sensorRadiusM',raSensorRadiusM, ...
+                'stateSource',rpiStateSource,'auditTrueMembership',false);
+            hlc=HLC_SUSPENDED_LOAD_CBF_REAL(agent,hlcParam,realCBFId,rpiOptions);
+        elseif ismember(realCBFId,[6 7])
             jointSampledDataOptions=struct('geometryMode',realCBFGeometryMode,'sensorRadiusM',raSensorRadiusM);
             hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent,hlcParam,realCBFId,jointSampledDataOptions);
         else
@@ -165,6 +177,11 @@ worldObstacles = DRONE_OBSTACLES( ...
     sceneName, ...
     approxMethod, ...
     chosenGround);
+if cbfMode==0&&ismember(realCBFId,[8 9])
+    % Check scenario type only; no obstacle position is used for design.
+    assert(isfield(worldObstacles,'dynamicIndices')&&isempty(worldObstacles.dynamicIndices), ...
+        'CBFRPI:StaticSceneRequired','New RPI modes require a static scene.');
+end
 %% ============================================================
 % 球形模擬センサ
 % ============================================================
@@ -239,12 +256,12 @@ disp(agent.cha_allocation.f.reference);
 disp(agent.cha_allocation.l.reference);
 
 post_func = @(app) post(app, worldObstacles, cbfDiagGraphs, ...
-    cbfMode == 0 && trajCorrectionEnabled);
+    cbfMode == 0 && trajCorrectionEnabled,raSensorRadiusM);
 %%
 
 %%
 
-function post(app, worldObstacles, cbfDiagGraphs, trajCorrectionEnabled)
+function post(app, worldObstacles, cbfDiagGraphs, trajCorrectionEnabled,sensorRadius)
 % % シミュレーション終了後の結果表示とアニメーション作成。
 % app.logger.plot({{1, "p", "er"},{1, "estimator.result.state.pL", "e"}},"ax",app.UIAxes,"phase","tfl");
 % % app.logger.plot({1, "state.mL", "e"},"phase","tfl");
@@ -274,10 +291,10 @@ end
 if trajCorrectionEnabled && cbfDiagGraphs
     CBF_TRAJ_DIAG_VIEW('plot',app.logger,30);
 end
-show_suspended_load_animation(app, worldObstacles); % アニメーション描画
+show_suspended_load_animation(app, worldObstacles,sensorRadius); % アニメーション描画
 end
 
-function show_suspended_load_animation(app, worldObstacles)
+function show_suspended_load_animation(app, worldObstacles,sensorRadius)
 % 単機の吊り下げモデルをアニメーション表示する。
 if app.logger.k <= 1
     return
@@ -292,7 +309,7 @@ DRAW_SUSPENDED_LOAD_OBSTACLES( ...
     'showGround', true, ...
     'showLabels', true, ...
     'showSensorSphere', false, ...
-    'sensorRadius', 5.0, ...
+    'sensorRadius', sensorRadius, ...
     'skip', 2, ...
     'fps', 20, ...
     'pause', 0, ...

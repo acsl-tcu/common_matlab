@@ -59,6 +59,16 @@ if isempty(generatorRoot)
         'Cannot find CBF_GENERATOR under common_matlab from %s',cbfDir);
 end
 
+% New RPI schemes own their own generated MEX/data and lifecycle.
+if ismember(cbfId,[8 9])
+    assert(numel(varargin)==3,'CBFRPI:PrepareArguments','The RPI preparation requires the expected arguments.');
+    sourceDir=fullfile(generatorRoot,'REAL','ROBUST_POSITIVE_INVARIANCE');
+    assert(isfolder(sourceDir),'CBFRPI:SourceMissing','The RPI source folder is missing.');
+    addpath(cbfDir,sourceDir,'-begin');
+    cfg=CBF_RPI_INIT(cfg,hlcParam,varargin{1},varargin{2},varargin{3});
+    cfg.generatorRoot=generatorRoot;return
+end
+
 % One registration line per scheme. Config and generated requirements belong to it.
 switch cbfId
     case 1, folder='HOCBF_ZOH_THRUST'; initName='CBF_REAL_ZOH_INIT';
@@ -81,7 +91,7 @@ if isfield(cfg,'jointZoh')
     % Input box from the existing physical HLC source, once at initialization.
     h=fileread(fullfile(classDir,'@HLC_SUSPENDED_LOAD_CBF_REAL','HLC_SUSPENDED_LOAD_CBF_REAL.m'));
     cfg.jointZoh.inputLowerBound=readHlcInputBound(h,'low');cfg.jointZoh.inputUpperBound=readHlcInputBound(h,'high');
-    if ~ismember(cbfId,[6 7]),assert(all(cfg.jointZoh.inputLowerBound==[0;-1;-1;-1])&&all(cfg.jointZoh.inputUpperBound==[20;1;1;1]),'CBFJointZOH:DispatchBoundsMismatch');end
+    if ~ismember(cbfId,[6 7]),assert(all(cfg.jointZoh.inputLowerBound==[0;-1;-1;-1])&&all(cfg.jointZoh.inputUpperBound==[20;1;1;1]),'CBFJointZOH:DispatchBoundsMismatch','The configured bounds differ from the dispatch bounds.');end
     cfg.jointZoh.hlcGains=struct('F1',hlcParam.F1,'F2',hlcParam.F2,'F3',hlcParam.F3,'F4',hlcParam.F4);
 end
 [~,fn]=fileparts(cfg.schemeFile);
@@ -100,7 +110,7 @@ for k=1:numel(cfg.requiredSource)
     [~,fn]=fileparts(cfg.requiredSource{k});check_file(fn,sourceDir);
 end
 if ~isempty(cfg.lifecycleFcn)
-    assert(isa(cfg.lifecycleFcn,'function_handle'),'CBFReal:LifecycleRegistration');
+    assert(isa(cfg.lifecycleFcn,'function_handle'),'CBFReal:LifecycleRegistration','The lifecycle callback must be a function handle.');
     check_file(func2str(cfg.lifecycleFcn),sourceDir);
 end
 if ismember(cbfId,[6 7])
@@ -125,5 +135,5 @@ end
 
 function inputBound=readHlcInputBound(sourceText,boundName)
 matchedTokens=regexp(sourceText,['(?m)^\s*' boundName '\s*=\s*\[([^\]]+)\]'],'tokens');
-assert(numel(matchedTokens)==1,'CBFJointZOH:InputBoundsSource');inputBound=sscanf(strrep(matchedTokens{1}{1},';',' '),'%f');assert(numel(inputBound)==4&&all(isfinite(inputBound)),'CBFJointZOH:InputBoundsSource');
+assert(numel(matchedTokens)==1,'CBFJointZOH:InputBoundsSource','The physical input bounds could not be read from the source.');inputBound=sscanf(strrep(matchedTokens{1}{1},';',' '),'%f');assert(numel(inputBound)==4&&all(isfinite(inputBound)),'CBFJointZOH:InputBoundsSource','The physical input bounds could not be read from the source.');
 end

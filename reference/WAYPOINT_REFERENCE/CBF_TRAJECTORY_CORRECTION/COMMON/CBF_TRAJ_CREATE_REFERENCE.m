@@ -5,10 +5,15 @@ assert(isstruct(cfg)&&isfield(cfg,'correctionMethod'), ...
 info=CBF_TRAJ_METHOD_INFO(cfg.correctionMethod);
 assert(info.enabled,'CBFTraj:Disabled','NONE must not register cbf_traj.');
 cfg.correctionMethod=info.name;
+if ismember(cfg.hlc.cbfConfig.cbfId,[8 9])
+    assert(strcmp(info.name,'LOCAL_EXP_C6'),'CBFTraj:RPICompatibility','Use NONE or LOCAL_EXP_C6 with RPI A/D1.');
+end
 % Empty folder disables optional preflight CSV logging.
 if ~isfield(cfg,'preflightFolder'),cfg.preflightFolder='';end
 cfg.preflightFolder=char(cfg.preflightFolder);
-if info.modern
+if strcmp(info.name,'LOCAL_EXP_C6')
+    obj=CBF_TRAJ_LOCAL_EXP_REFERENCE(agent,cfg);
+elseif info.modern
     assert((cfg.hlc.cbfConfig.cbfId==3||isfield(cfg.hlc.cbfConfig,'trajectoryGeometryProvider'))&&abs(cfg.dt-.025)<1e-10, ...
         'CBFTraj:Provider','Selected motion method requires registered real-input CBF geometry and dt=0.025 s.');
     assert(isprop(cfg.waypointRef,'adaptiveProgress'),'CBFTraj:WaypointVersion','Missing waypoint clock setting.');
