@@ -7,7 +7,8 @@ if isfield(world,'objects')&&~isempty(world.objects)&&isfield(world.objects,'isD
  assert(~any([world.objects.isDynamic]),'CBFRPI:MovingObstacleUnsupported','Moving obstacles are outside the RPI contract.');
 end
 n=numel(world.parts);assert(n<=32,'CBFRPI:ObservationCapacity','More than 32 observed parts; no truncation.');
-O=struct('ids',zeros(n,1),'c',zeros(3,n),'Q',zeros(3,3,n));
+assert(isfield(report,'centerTrue')&&numel(report.centerTrue)==3&&isreal(report.centerTrue)&&all(isfinite(report.centerTrue(:))),'CBFRPI:SensorCenter','The current simulated sensor center is missing or invalid.');
+O=struct('ids',zeros(n,1),'c',zeros(3,n),'Q',zeros(3,3,n),'sensorCenter',double(report.centerTrue(:)));
 for i=1:n
  p=world.parts(i);assert(ischar(p.obstacleName)||isstring(p.obstacleName));
  assert(isscalar(p.componentIndex)&&isfinite(p.componentIndex)&&p.componentIndex==floor(p.componentIndex),'CBFRPI:ComponentId','Obstacle component ID must be a finite integer.');

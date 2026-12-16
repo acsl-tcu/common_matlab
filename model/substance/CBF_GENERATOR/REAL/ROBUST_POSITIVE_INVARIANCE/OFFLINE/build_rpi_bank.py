@@ -69,7 +69,8 @@ def main():
  assert tb>=th0+2*math.asin(np.linalg.norm(d['h'][6:9])/2)
  assert tc>=th0+math.asin(np.linalg.norm(d['h'][12:14]))
  ground=max(ep+np.sqrt(parts[:,1]+parts[:,2])+clear-parts[:,0]*math.cos(tc))+1e-8
- sensor=6+2*ep+d['L']*dq+max(abs(d['L']-parts[:,0])+parts[:,0]*dq+np.sqrt(parts[:,1]+parts[:,2])+clear)
+ # Hover minimum of the finite-stop spherical envelope; all motion is screened online.
+ sensor=max(abs(d['L']-parts[:,0])+2*ep+(d['L']+parts[:,0])*dq+np.sqrt(parts[:,1]+parts[:,2])+clear)+d['H']*1.8+.5*d['H']**2*d['Amax']+1e-6
  assert cfg['sensorRadius']>sensor,'sensor geometry contract'
  geom={k:d[k] for k in ['m','J','g','L','H','center','width','Amax','AZ','Jmax']}
  geom.update(ep=ep,theta_body=tb,theta_cable=tc,parts=parts,clear=clear,ground=ground,sensor_radius=cfg['sensorRadius'],lo=d['lo'],hi=d['hi'])

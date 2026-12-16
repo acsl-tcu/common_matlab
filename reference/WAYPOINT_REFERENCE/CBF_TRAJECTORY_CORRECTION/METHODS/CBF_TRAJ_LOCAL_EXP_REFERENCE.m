@@ -34,7 +34,9 @@ methods
    if near,nearCount=pc.rpiNearCount+1;end
    lastTrial=pc.rpiLastTrial;
    if active
-    tt=tic;p=obj.self.estimator.result.state.pL(:);
+    tt=tic;
+    if strcmp(pc.rpi.stateSource,'SIM_TRUTH'),p=obj.self.plant.state.pL(:);
+    else,p=obj.self.estimator.result.state.pL(:);end
     dv=.6*(S.p-p);dv=dv*min(1,.04/max(norm(dv),1e-15));
     after=CBF_TRAJ_LOCAL_EXP_C6(before,p,S.v+dv,S.a,obj.returnTime);
     stepMs=1000*toc(tt);reason='LOCAL_EXP_C6_CARRY';

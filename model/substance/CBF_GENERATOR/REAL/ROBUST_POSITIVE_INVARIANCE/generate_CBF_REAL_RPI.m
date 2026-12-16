@@ -14,6 +14,7 @@ end
 cleanup=onCleanup(@()restore(old,oldpath));addpath(here,'-begin');cd(here);
 stage=tempname;mkdir(stage);c=onCleanup(@()rmdir(stage,'s'));
 CBF_RPI_PROJECTION_SELFTEST();
+
 fprintf('[CBF RPI] Loading design bank...\n');
 if isempty(designConfig)
  data=load(fullfile(here,'DESIGN_DATA','CBF_RPI_DESIGN_SEED.mat'));seed=true;
@@ -41,6 +42,13 @@ for i=1:numel(data.designs)
  audit(i,:)=s;geometryAudit(i,:)=CBF_RPI_GEOMETRY_AUDIT(D,R);
 end
 if seed
+ fprintf('[CBF RPI] Stop schedule selftests...\n');
+ stopStats=CBF_RPI_STOP_SELFTEST(data.geometry(5));
+ directStopStats=CBF_RPI_STOP_DIRECT_SELFTEST(data.geometry(5));
+else
+ stopStats=[];directStopStats=[];
+end
+if seed
  fprintf('[CBF RPI] Gate regression (2044 fixtures)...\n');
  % Exact released reference fixture decisions. No old set used online.
  q=load(fullfile(here,'DESIGN_DATA','CBF_RPI_GATE_TEST_DATA.mat'));
@@ -50,8 +58,8 @@ if seed
  end
 end
 ids=coder.typeof(0,[32,1],[true,false]);cc=coder.typeof(0,[3,32],[false,true]);Q=coder.typeof(0,[3,3,32],[false,false,true]);N=coder.typeof(0,[96,3],[true,false]);b=coder.typeof(0,[96,1],[true,false]);
-S=coder.typeof(struct('p',zeros(3,1),'v',zeros(3,1),'a',zeros(3,1),'ids',ids,'c',cc,'Q',Q,'N',N,'b',b,'tick',0,'certified',false,'center',0));
-O=coder.typeof(struct('ids',ids,'c',cc,'Q',Q));
+S=coder.typeof(struct('p',zeros(3,1),'v',zeros(3,1),'a',zeros(3,1),'ids',ids,'c',cc,'Q',Q,'N',N,'b',b,'tick',0,'certified',false,'center',0,'planN',zeros(4,1),'planEnd',zeros(3,4),'sensorCenter',zeros(3,1)));
+O=coder.typeof(struct('ids',ids,'c',cc,'Q',Q,'sensorCenter',zeros(3,1)));
 args={S,zeros(19,1),zeros(4,1),zeros(4,1),zeros(28,1),zeros(28,1),O,data.geometry(1),data.designs(1),zeros(2,1),0,0,zeros(2,1),zeros(6,1),zeros(2,1),0};
 fprintf('[CBF RPI] Compiling STEP MEX...\n');
 cfg=coder.config('mex');buildDir=fullfile(stage,'codegen');mkdir(buildDir);
@@ -64,9 +72,9 @@ F1=lqrd([0 1;0 0],[0;1],diag([150 10]),.01,.025);
 F2=lqrd(diag(ones(5,1),1),[zeros(5,1);1],diag([100 150 100 10 1 .1]),.001,.025);
 F4=lqrd([0 1;0 0],[0;1],diag([10 1]),.01,.025);
 for i=1:numel(data.designs)
- D=data.geometry(i);R=data.designs(i);p=[0;0;2];z=zeros(3,1);
+ D=data.geometry(i);R=data.designs(i);p=[0;0;max(2,D.ground+1)];z=zeros(3,1);
  x=[1;0;0;0;z;p;z;0;0;-1;z];Y=zeros(28,1);Y(1:3)=p;
- S=CBF_RPI_BEGIN(p,z,z,D);O=struct('ids',zeros(0,1),'c',zeros(3,0),'Q',zeros(3,3,0));
+ S=CBF_RPI_BEGIN(p,z,z,D);O=struct('ids',zeros(0,1),'c',zeros(3,0),'Q',zeros(3,3,0),'sensorCenter',p+[0;0;D.L]);
  u0=[(D.m+D.center)*D.g;0;0;0];iv=D.center+[-1;1]*D.width/2;
  for mode=[1 4]
   for raw=[u0,[30;0;0;0]]
@@ -76,6 +84,7 @@ for i=1:numel(data.designs)
   end
  end
 end
+if seed,CBF_RPI_FAST_SMOKE(data,F1(:),F2(:),F4(:));end
 data.audit=audit;data.geometryAudit=geometryAudit;data.sourceSignature=CBF_RPI_SOURCE_SIGNATURE(here);
 data.mexHash=CBF_RPI_FILE_HASH(fullfile(stage,['CBF_RPI_STEP_mex.',mexext]));data.mexExtension=mexext;data.matlabRelease=version('-release');
 data.conditionalNumericalOnly=true;data.deployable=false;
@@ -85,7 +94,7 @@ out=fullfile(here,'GENERATED');if ~isfolder(out),mkdir(out);end
 % Copy data last; startup hashes reject mixed pairs if transfer is interrupted.
 copyfile(fullfile(stage,['CBF_RPI_STEP_mex.',mexext]),out,'f');
 copyfile(fullfile(stage,'CBF_RPI_BANK.mat'),out,'f');
-report=struct('built',true,'designCount',numel(data.designs),'conditionalNumericalOnly',true,'readyForLive',false,'audit',audit,'geometryAudit',geometryAudit,'folder',out);
+report=struct('built',true,'designCount',numel(data.designs),'conditionalNumericalOnly',true,'readyForLive',false,'audit',audit,'geometryAudit',geometryAudit,'stopSelftest',stopStats,'directStopSelftest',directStopStats,'folder',out);
 disp(report);
 end
 function restore(old,oldpath),cd(old);path(oldpath);end

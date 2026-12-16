@@ -9,7 +9,9 @@ th0=atan2(R.Amax,R.g-R.AZ);
 ep=norm(R.h(1:3));tc=th0+asin(norm(R.h(13:14)));tb=th0+2*asin(norm(R.h(7:9))/2);
 dq=2*sin(D.theta_cable/2);
 ground=max(D.ep+sqrt(D.parts(:,2)+D.parts(:,3))+D.clear-D.parts(:,1)*cos(D.theta_cable));
-sensor=6+2*D.ep+D.L*dq+max(abs(D.L-D.parts(:,1))+D.parts(:,1)*dq+sqrt(D.parts(:,2)+D.parts(:,3))+D.clear);
+% The finite-stop STEP certifies the full directional swept region each hold.
+% Static initialization checks only the hover observation minimum.
+[~,~,sensor]=CBF_RPI_STOP_REGION([0;0;D.ground+1],zeros(3,1),zeros(3,1),zeros(4,1),zeros(3,4),D);
 stats=[D.ep-ep,D.theta_body-tb,D.theta_cable-tc,D.ground-ground,D.sensor_radius-sensor];
 assert(all(isfinite(stats))&&all(stats(1:3)>0)&&stats(4)>=-1e-12&&stats(5)>0,'CBFRPI:GeometryEnvelope','Geometry envelope or sensor margin is insufficient.');
 end

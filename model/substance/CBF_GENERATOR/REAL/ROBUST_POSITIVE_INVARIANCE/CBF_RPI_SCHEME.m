@@ -43,6 +43,7 @@ assert(~next.certified&&next.tick==S.tick+1&&isequal(u0,rep.proposed),'CBFRPI:Pr
 u=u0;info.success=true;info.input=u;info.physicalNominal=min(D.hi,max(D.lo,raw));
 info.modified=any(abs(u-info.physicalNominal)>1e-8);info.nominalFeasible=rep.direct;
 info.maxViolation=0;info.stageValues=rep.margin;info.candidateCertificate=next;info.candidateKeys=keys;info.candidateTime=t;
+info.sensorNeedM=rep.sensorNeed;info.sensorMarginM=D.sensor_radius-rep.sensorNeed;info.stopPlanHolds=sum(next.planN);info.stopPlanReplaced=rep.planReplaced;info.inputSelection=cfg.rpi.inputSelection;
 info.referenceMargin=rep.margin;info.rpiAdmissionSlack=rep.slack;info.rpiInputMode=rep.inputMode;info.massUsedKg=D.center;info.massEstimatorKg=P(6);
 info.proofScope='CONDITIONAL_NUMERICAL_SIMULATION_ONLY';info.sampledDataObstacleCertified=false;
 info.trajectoryActive=false;info.trajectoryNearCount=0;info.trajectoryLastTrial=-Inf;info.trajectoryReleaseAccepted=false;

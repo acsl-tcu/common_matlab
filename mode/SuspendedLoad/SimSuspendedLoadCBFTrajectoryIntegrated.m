@@ -15,7 +15,7 @@ rpiStateSource = "ESTIMATE"; % SIM_TRUTH はシミュレーションの切り分
 realCBFGeometryMode = 1;
 % 検知半径 [m]（CBF事前準備とセンサに共通の値）
 raSensorRadiusM = 5.0;
-if cbfMode==0&&ismember(realCBFId,[8 9]),raSensorRadiusM=10.0;end
+% if cbfMode==0&&ismember(realCBFId,[8 9]),raSensorRadiusM=10.0;end
 %%-----軌道修正方式の設定-------
 % "NONE"                : 軌道修正なし（CBFは別設定）
 % "STALL_GUIDE"         : 従来方式（停滞誘導・適応的進行調整）

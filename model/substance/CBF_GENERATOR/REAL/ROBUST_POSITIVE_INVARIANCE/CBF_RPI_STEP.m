@@ -7,11 +7,11 @@ function [u,next,report] = CBF_RPI_STEP(S,xh,raw,previous,Ybase,Yissued,O,D,R,in
 % inside this core; no function-handle or MATLAB callback crosses MEX.
 % Never apply u if report.ok=false. This is not a live GUI replacement.
 u=NaN(4,1);next=S;report=struct('ok',false,'status',uint8(1),'margin',NaN, ...
- 'direct',false,'slack',NaN,'cost',NaN,'entry',false,'proposed',NaN(4,1),'guideRow',0,'projectionSelected',false,'inputMode',0,'rawStatus',0,'evaluated',0);
+ 'direct',false,'slack',NaN,'cost',NaN,'entry',false,'proposed',NaN(4,1),'guideRow',0,'projectionSelected',false,'inputMode',0,'rawStatus',0,'evaluated',0,'planReplaced',false,'sensorNeed',NaN);
 xh=xh(:);raw=raw(:);previous=previous(:);Ybase=Ybase(:);Yissued=Yissued(:);interval=interval(:);
 ids=O.ids(:);c=O.c;Q=O.Q;
 if numel(xh)~=19 || numel(raw)~=4 || numel(previous)~=4 || numel(Ybase)~=28 || numel(Yissued)~=28 ...
- || numel(interval)~=2 || any(~isfinite([xh;raw;previous;Ybase;Yissued;interval;ids;c(:);Q(:)])) ...
+ || numel(interval)~=2 || any(~isfinite([xh;raw;previous;Ybase;Yissued;interval;ids;c(:);Q(:);O.sensorCenter(:)])) ...
  || policy~=3 || ~ismember(mode,[1,4]) || numel(unique(ids))~=numel(ids) || any(ids<=0) || any(ids~=floor(ids)) ...
  || size(c,1)~=3 || size(c,2)~=numel(ids) || size(Q,1)~=3 || size(Q,2)~=3 || size(Q,3)~=numel(ids)
  return;
@@ -28,8 +28,12 @@ if (policy~=2 && policy~=3 && ~isequal(Ybase(9:28),Yissued(9:28))) || ~isequal(Y
  report.status=uint8(4);return;
 end
 p=S.p;v=S.v;a=S.a;
-[margin,V]=region(p,v,a,D);
-if margin<0
+[margin,V]=CBF_RPI_STOP_REGION(p,v,a,S.planN,S.planEnd,D);
+% Actual sensor center, not a future obstacle oracle.
+if norm(O.sensorCenter-(p+[0;0;D.L]))>D.ep+D.L*2*sin(D.theta_cable/2)+1e-10
+ report.status=uint8(16);return;
+end
+if ~isfinite(margin)||margin<0
  report.status=uint8(5);return;
 end
 % With changed IDs/shapes or periodic refresh, reconstruct admissible planes.
@@ -48,19 +52,10 @@ for j=1:size(N,1)
   report.status=uint8(8);return;
  end
 end
-[des,report.guideRow]=CBF_RPI_PLANE_PREFERENCE(p,v,a,V,N,b,Ybase,D);
-[ok,pn,vn,an,margin]=CBF_RPI_REFERENCE_UPDATE(p,v,a,des,N,b,D.ground);
-report.margin=margin;
+[des,report.guideRow]=CBF_RPI_PASSAGE_PREFERENCE(p,v,a,Ybase,D,c,Q);
+[ok,pn,vn,an,nn,ee,margin,replaced,need]=CBF_RPI_STOP_UPDATE_TRACKING(p,v,a,S.planN,S.planEnd,des,N,b,D);
+report.margin=margin;report.planReplaced=replaced;report.sensorNeed=need;
 if ~ok || margin<0,report.status=uint8(9);return;end
-% Policy 3: improve the preference, not the certified feasible set.
-% Only attempt a second candidate when the original reference had to alter des.
-if policy==3 && ~isempty(b) && sum((an-des).^2)>1e-14
- cand=CBF_RPI_PROJECT_REFERENCE(pn,vn,a,des,N,b,D);
- [ok2,p2,v2,a2,m2]=CBF_RPI_INTERIOR_REFERENCE(p,v,a,cand,N,b,D.ground);
- if ok2 && m2>=1e-8 && sum((a2-des).^2)+1e-12<sum((an-des).^2)
-  pn=p2;vn=v2;an=a2;report.margin=m2;report.projectionSelected=true;
- end
-end
 [zh,trim,valid]=errorState(xh,p,v,a,D);
 if ~valid,report.status=uint8(10);return;end
 % Single conditional safety contract. R is the audited new P, not old M.
@@ -100,22 +95,17 @@ if any(~isfinite(u))||any(u-R.DU<R.lo)||any(u+R.DU>R.hi)
 end
 % Pending state only. It is not a certificate of an unexecuted input.
 next.p=pn;next.v=vn;next.a=an;next.ids=ids;next.c=c;next.Q=Q;
-next.N=N;next.b=b;next.tick=S.tick+1;next.certified=false;next.center=S.center;
+next.N=N;next.b=b;next.planN=nn;next.planEnd=ee;next.sensorCenter=O.sensorCenter;next.tick=S.tick+1;next.certified=false;next.center=S.center;
 report.ok=true;report.proposed=u;report.status=uint8(15);
-end
-
-function [s,V]=region(p,v,a,D)
-lam=[.18;.36];C=(1-D.H*lam/2)./lam;
-v1=(a+lam(2)*v)/(lam(2)-lam(1));v2=v-v1;
-V=[p,p+C(1)*v1,p+C(2)*v2,p+C(1)*v1+C(2)*v2];
-nv=[norm(v1);norm(v2)];
-s=min([1.8-sum(nv);D.Amax-lam'*nv;D.Jmax-(lam.^2)'*nv; ...
- 6-max(sqrt(sum((V-p).^2,1)));D.AZ-lam'*abs([v1(3);v2(3)]);min(V(3,:))-D.ground]);
 end
 
 function [ok,N,b]=makeRows(V,ids,c,Q,S,D)
 N=zeros(3*numel(ids),3);b=zeros(3*numel(ids),1);ok=false;
-t=(0:23)*2*pi/24;hor=[cos(t);sin(t);zeros(1,24)]';
+% Symmetric 3-D set of normals; prior row is the guaranteed witness.
+grid=zeros(26,3);ig=0;
+for ix=-1:1,for iy=-1:1,for iz=-1:1
+ d=[ix;iy;iz];if any(d),ig=ig+1;grid(ig,:)=unit(d)';end
+end,end,end
 dq=2*sin(D.theta_cable/2);
 for i=1:numel(ids)
  A=Q(:,:,i);
@@ -128,18 +118,23 @@ for i=1:numel(ids)
  for j=1:numel(S.ids)
   if S.ids(j)==ids(i),oi=j;break;end
  end
+ if oi>0 && (any(S.c(:,oi)~=c(:,i))||any(any(S.Q(:,:,oi)~=A))),return;end
  for k=1:3
   si=D.parts(k,1);base=D.parts(k,2);d=D.parts(k,3);
-  dif=V+[0;0;si]-c(:,i);Ns=zeros(32,3);
-
-  for j=1:4
-   Ns(j,:)=normal(dif(:,j),A,W,lam)';
-   Ns(j+4,:)=unit(dif(:,j))';
+  dif=V+[0;0;si]-c(:,i);Ns=zeros(33,3);
+  [~,j1]=min(sum(dif.^2,1));[~,j2]=min(sum(dif.*(A\dif),1));
+  J=[1,j1,j2];
+  for j=1:3
+   Ns(j,:)=normal(dif(:,J(j)),A,W,lam)';
+   Ns(j+3,:)=unit(dif(:,J(j)))';
   end
-  Ns(9:32,:)=hor;
-  % Separate fixed-size candidate sets: preserve ordering and first-max tie rule.
+  Ns(7:32,:)=grid;
+  Ns(33,:)=Ns(1,:);
+  % For a new static part, the previous complete sensor ball separates it
+  % from the retained swept cover. Its closest-point normal is a witness.
+  if S.tick>0&&oi==0,Ns(33,:)=normal(S.sensorCenter-c(:,i),A,W,lam)';end
   if oi>0 && size(S.N,1)>=3*oi
-   [m,nsel,bsel]=bestPlane([Ns;S.N(3*(oi-1)+k,:)],V,A,c(:,i),si,base,d,dq,D);
+   [m,nsel,bsel]=bestPlane([S.N(3*(oi-1)+k,:);Ns],V,A,c(:,i),si,base,d,dq,D);
   else
    [m,nsel,bsel]=bestPlane(Ns,V,A,c(:,i),si,base,d,dq,D);
   end
