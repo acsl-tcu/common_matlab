@@ -1,0 +1,2 @@
+samples,successfulPackets,families,bankInitMs,members,proposed,actualGate,confirmedHolds,longestConfirmedChain,freshEpisodes,sameProposal,truthAuditSamples,trialErrorContained,medianProposedMs,maxProposedMs,proposedOver25,backend,coefficientMex
+3947,3830,5,93.0946,3115,3115,3088,3087,2388,28,2966,3445,15,0.5532,89.9621,4,2,1

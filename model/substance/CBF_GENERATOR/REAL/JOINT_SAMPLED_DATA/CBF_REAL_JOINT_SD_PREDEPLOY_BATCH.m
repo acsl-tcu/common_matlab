@@ -1,0 +1,663 @@
+function report=CBF_REAL_JOINT_SD_PREDEPLOY_BATCH(logFile,previousResult,repeats,doMex)
+% OFFLINE ONLY. Generates source/MEX before tests; online mode stays MATLAB.
+% One result zip, overwritten beside this file.
+if nargin<3,repeats=50;end
+if nargin<4,doMex=true;end
+validateattributes(repeats,{'numeric'},{'scalar','integer','>=',20});
+folder=fileparts(mfilename('fullpath'));oldPath=path;restore=onCleanup(@()path(oldPath)); %#ok<NASGU>
+root=folder;while ~isfolder(fullfile(root,'controller'))
+ next=fileparts(root);assert(~strcmp(next,root),'Project root not found');root=next;
+end
+addpath(folder,fullfile(folder,'GENERATED'),fullfile(root,'model','substance'), ...
+ fullfile(root,'controller','HLC_CBF_CONTROLLER'),fullfile(root,'controller','HLC_CBF_CONTROLLER','CBF_REAL'), ...
+ fullfile(folder,'..','..','COMMON'), ...
+ fullfile(root,'reference','WAYPOINT_REFERENCE','CBF_TRAJECTORY_CORRECTION','COMMON'),'-begin');
+P=profile('status');assert(strcmpi(P.ProfilerStatus,'off'),'Disable profiler before timing.');
+S=load(logFile,'log');L=S.log.Data;R=L.agent(1).controller.result;t=L.t(:);A=L.agent(1).sensor.result;
+old=load(previousResult,'reportChain');chain=old.reportChain;
+report=struct('runtime',[],'closedLoop',[],'mex',[],'mapSelftest',[],'guideReplay',[],'selectorReplay',[],'jetSelftest',[],'acceptance',[],'errors',{{}},'onlineApplied',false,'globalRobustCBFCertified',false,'wallClockCertified',false);
+outdir=fullfile(folder,'CBF_PREDEPLOY_BATCH_RESULTS');if ~isfolder(outdir),mkdir(outdir);end
+% Generate source and MEX in the same lifecycle, before timing any test.
+mexOK=false;
+try
+ report.mex=generate_CBF_REAL_JOINT_SAMPLED_DATA(logical(doMex),false,true);
+ mexOK=report.mex.mex.ready;
+ if mexOK,verifyGeneratedMex(folder);end
+ if report.mex.batchMex.ready
+  assert(strcmp(which('CBF_REAL_JOINT_SD_BATCH_KERNEL_MEX'),fullfile(folder,'GENERATED',['CBF_REAL_JOINT_SD_BATCH_KERNEL_MEX.' mexext])),'CBFBatch:Path','Unexpected generated batch binary.');
+ end
+ if report.mex.scheduleMex.ready
+  assert(strcmp(which('CBF_REAL_JOINT_SD_SCHEDULE_KERNEL_MEX'),fullfile(folder,'GENERATED',['CBF_REAL_JOINT_SD_SCHEDULE_KERNEL_MEX.' mexext])));
+ end
+ if report.mex.sweepMex.ready
+  assert(strcmp(which('CBF_TRAJ_SD_SWEEP_KERNEL_MEX'),fullfile(folder,'GENERATED',['CBF_TRAJ_SD_SWEEP_KERNEL_MEX.' mexext])));
+ end
+catch ME
+ mexOK=false;
+ if isstruct(report.mex)&&isfield(report.mex,'batchMex'),report.mex.batchMex.ready=false;end
+ if isstruct(report.mex)&&isfield(report.mex,'scheduleMex'),report.mex.scheduleMex.ready=false;end
+ if isstruct(report.mex)&&isfield(report.mex,'sweepMex'),report.mex.sweepMex.ready=false;end
+ report.errors{end+1}=getReport(ME,'extended','hyperlinks','off');disp(report.errors{end});
+end
+checkpoint(report,outdir);
+try
+ if mexOK
+  report.runtime=mexFullTrial(R,A,t,repeats);
+  v=report.runtime.summary;
+  mexOK=all(v.warmParity==v.repeats)&&all(v.coldParity==4)&&all(v.coefficientRelativeError<=1e-12)&&any(v.residualCalls(v.backend==2)>0);
+  if ~mexOK,report.errors{end+1}='Full-filter MEX parity/coverage failed; robust closed loop uses MATLAB coefficients.';end
+ end
+catch ME
+ mexOK=false;report.errors{end+1}=getReport(ME,'extended','hyperlinks','off');disp(report.errors{end});
+end
+checkpoint(report,outdir);
+try
+ report.jetSelftest=localJetSelftest();
+ report.mapSelftest=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('matched_map_selftest');
+ report.closedLoop=closedLoopTrial(R,A,t,chain,mexOK,report.mex);
+ report.acceptance=compareArms(report.closedLoop.summary,report.closedLoop.runs);
+catch ME
+ report.errors{end+1}=getReport(ME,'extended','hyperlinks','off');disp(report.errors{end});
+end
+checkpoint(report,outdir);
+try
+ if ~isempty(report.closedLoop),report.guideReplay=guideReplay(report.closedLoop.guideSnapshots,repeats,report.mex);end
+catch ME
+ report.errors{end+1}=getReport(ME,'extended','hyperlinks','off');disp(report.errors{end});
+end
+checkpoint(report,outdir);
+try
+ if ~isempty(report.closedLoop),report.selectorReplay=selectorReplay(report.closedLoop.selectorSnapshots,repeats,report.mex);end
+catch ME
+ report.errors{end+1}=getReport(ME,'extended','hyperlinks','off');disp(report.errors{end});
+end
+checkpoint(report,outdir);
+if ~isempty(report.selectorReplay),writetable(report.selectorReplay.summary,fullfile(outdir,'selector_replay.csv'));end
+if ~isempty(report.runtime),writetable(report.runtime.summary,fullfile(outdir,'runtime.csv'));end
+if ~isempty(report.closedLoop)
+ writetable(report.closedLoop.summary,fullfile(outdir,'closed_loop.csv'));
+ writetable(report.closedLoop.families,fullfile(outdir,'families.csv'));
+ if ~isempty(report.closedLoop.thrustAudit),writetable(report.closedLoop.thrustAudit,fullfile(outdir,'thrust_audit.csv'));end
+end
+if ~isempty(report.acceptance),writetable(report.acceptance,fullfile(outdir,'acceptance.csv'));end
+if ~isempty(report.guideReplay),writetable(report.guideReplay.summary,fullfile(outdir,'guide_replay.csv'));end
+% Use only files generated by this invocation, not stale CSVs.
+files={'results.mat'};
+if ~isempty(report.runtime),files=[files,{'runtime.csv'}];end
+if ~isempty(report.closedLoop)
+    files=[files,{'closed_loop.csv','families.csv'}];
+    if ~isempty(report.closedLoop.thrustAudit)
+        files=[files,{'thrust_audit.csv'}];
+    end
+end
+if ~isempty(report.acceptance),files=[files,{'acceptance.csv'}];end
+if ~isempty(report.guideReplay),files=[files,{'guide_replay.csv'}];end
+if ~isempty(report.selectorReplay),files=[files,{'selector_replay.csv'}];end
+zipfile=fullfile(folder,'CBF_PREDEPLOY_BATCH_RESULTS.zip');tmp=[tempname(folder) '.zip'];
+zip(tmp,files,outdir);movefile(tmp,zipfile,'f');fprintf('[PREDEPLOY BATCH] %s\n',zipfile);
+end
+
+function checkpoint(report,outdir)
+save(fullfile(outdir,'results.mat'),'report','-v7.3');
+end
+
+
+function ok=sameGate(u,q,in,u0,q0,i0)
+ok=in.success&&isequaln(u,u0)&&isequaln(q.C.angularCertificate,q0.C.angularCertificate)&& ...
+ isequaln(q.C.certificateThrust,q0.C.certificateThrust)&&isequaln(q.observedKeys,q0.observedKeys)&& ...
+ isequaln(in.holdLowerBounds,i0.holdLowerBounds)&&isequaln(in.successorRows,i0.successorRows);
+end
+
+function result=closedLoopTrial(R,A,t,chain,mexOK,build)
+% Only coefficient MEX is retained. All selector gates remain MATLAB.
+assert(~isstruct(build)||~isfield(build,'scheduleMex')||~build.scheduleMex.ready);
+assert(chain.acceptedHolds>=98&&strcmp(chain.stopReason,'RECORDED_INPUT_REJECTED'),'Wrong diagnostic chain.');
+starts=[27.175 28.450];rows=struct([]);runs={};familyRows=table();familyRaw={};guideSnapshots={};selectorSnapshots={};audits=table();
+for start=starts
+ idx=round((start-26)/.025)+1;prior0=chain.details{idx-1}.nextInfo;D0=prior0.signature;
+ k0=sample(t,start);z=entry(R,k0);ctx=z.cbf.candidateCertificate;g=ctx.C.gain;
+ pnom=ctx.physicalParameters(:);assert(isequaln(D0.p,ctx.C.p)&&abs(D0.H-.025)<1e-12);
+ assert(isequaln(chain.details{idx}.candidateInput,z.input(:)),'Saved chain does not match log.');
+ assert(size(D0.schedules,1)==3+3*numel(ctx.observedKeys),'Branch must start after current admission.');
+ param=struct('dt',D0.H,'F1',g{1},'F2',g{2},'F3',g{2},'F4',g{3});obj=HLC_SUSPENDED_LOAD_CBF_REAL([],param,0);
+ [uCheck,~]=nominalHLC(obj,z.x(:),z.xd(:),pnom,param);
+ assert(norm(uCheck-z.cbf.nominalRaw(:),inf)<=1e-6*(1+norm(z.cbf.nominalRaw(:),inf)),'Original HLC nominal replay mismatch.');
+ x0=state19(state24(z.cbf.certificateState19(:),D0.p.L));
+ F=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('family_expand',D0,x0,prior0,[1 1.5 2 3 4 6 8 12 16 24 32]);
+ ft=F.trials;ft.start=repmat(start,height(ft),1);if isempty(familyRows),familyRows=ft;else,familyRows=[familyRows;ft];end;familyRaw{end+1}=F;
+ % Same fixed stricter family for all arms, no adaptive slack reduction.
+ G=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('guard_family',F.design,x0,F.prior,1e-4,1e-7);
+ assert(G.accepted,'Guarded baseline not admitted');
+ M=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('matched_family',G.design,x0,G.prior);
+ assert(M.accepted,'Matched family witness failed');
+ bank=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('transition_bank',M.design);
+ initialObjects=ctx.C.angularCertificate.obstacleCertificate.O(:);
+ O0=struct('p',{},'Q',{},'amin',{});
+ for io=1:numel(initialObjects)
+  a=initialObjects(io);O0(end+1)=struct('p',a.p(:),'Q',a.Q,'amin',a.amin);
+ end
+ geo0=repmat(ctx.geometry,1,numel(O0));
+ assert(size(G.design.schedules,1)==3+3*numel(O0),'Initial object order mismatch');
+ ctx.C.offlineCoefficientMex=mexOK;
+ sen=entry(A,k0);scene=sen.cbfObservedWorld;
+ geom=struct('fullCableEllipsoid',true,'droneRadius',D0.p.rQ,'loadRadius',D0.p.rL,'cableRadius',D0.p.rC,'safetyMargin',D0.p.clear);
+ hcfg=struct('param',param,'cbfConfig',struct('trajectoryGeometryProvider','COMMON_JOINT_ZOH','jointZoh',struct('geometryOptions',geom)));
+ agent=struct('parameter',struct('cableL',D0.p.L));
+ % Use actual production motion kernel, not its GUI wrapper/preflight.
+ % The baseline jet is the existing exogenous trial jet, not a live waypoint.
+ for arm=1:4
+  backend=0;if arm==3,backend=1;elseif arm==4,backend=1;if isfield(build,'batchMex')&&build.batchMex.ready,backend=2;end;end
+  for mode=[1 4]
+   for mass=linspace(D0.massInterval(1),D0.massInterval(2),3)
+    D=G.design;prior=G.prior;x=x0;prev=entry(R,k0-1);up=prev.input(:);
+    D=M.design;prior=M.prior;
+    D.offlineScheduleMex=false;prior.signature=D;
+    objects=O0;objectGeo=geo0;planeSwitches=0;familySwitches=0;
+    transferReasons=cell(160,3);guideAccepted=0;guideProposed=0;maxPlanes=numel(D.planes);guideMax=-Inf;guideSnapshot=[];selectorMax=-Inf;selectorSnapshot=[];
+    first80Error=NaN;first120Error=NaN;guideErrors={};
+    params=zeros(1,21);params([1 6 7 8 9 20 21])=pnom(1:7);params(20)=mass;
+    nHolds=160;trace=nan(nHolds,49);X=nan(19,nHolds+1);X(:,1)=x;U=nan(4,nHolds);nom=U;issuedNominal=U;proof=cell(nHolds,1);stop='COMPLETE';nDone=0;admitted=0;admission=[];
+    issued=nan(28,nHolds);baseJet=issued;packet=struct('valid',false,'nominal',zeros(4,3),'applied',zeros(4,3),'returnEligible',false,'status','FIRST_FLIGHT_CYCLE');
+    try
+     if ~G.accepted,error('CBFJointSD:GuardInitial','Guarded family not admitted.');end
+     parts=guideParts(scene.parts);
+     if arm>=2,[opts,st,blend]=CBF_TRAJ_MOTION_CORRECTION('init',agent,hcfg,D.H,scene,'','PROGRESS_RETURN');end
+     for j=1:nHolds
+      ti=start+(j-1)*D.H;ref=entry(R,k0+j-1);assert(abs(t(k0+j-1)-ti)<1e-7);
+      xhat=boundedPerturb(D,x,j);
+      pre=truthSlack(D,x,prior);if min(pre)<-1e-9,stop='TRUE_STATE_OUTSIDE_PRIOR';break;end
+      admissionMs=0;trajMs=0;guideMode=0;
+      if j==21
+       p=D.p;distance=min(2.0,p.sensor-p.L-.5);
+       if distance<=p.rL+.4+p.clear,stop='SYNTHETIC_SENSOR_RANGE_TOO_SMALL';break;end
+       O=struct('p',xhat(8:10)+[.1;0;-distance],'Q',diag([.20 .25 .20].^2),'amin',.20);
+       geo=1+(start>28);clk=tic;admission=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('admit',D,xhat,prior,O,geo);admissionMs=1000*toc(clk);
+       if ~admission.accepted,stop=['ADMISSION_REJECTED:' admission.reason];break;end
+       D=admission.design;prior=admission.prior;admitted=1;
+       objects(end+1)=O;objectGeo(end+1)=geo;
+       if min(truthSlack(D,x,prior))<-1e-9,stop='ADMISSION_TRUTH_AUDIT_FAILED';break;end
+       parts(end+1)=struct('center',O.p,'kind','ellipsoid','params',struct('axes',[.20;.25;.20]),'R',eye(3),'obstacleName','SYNTH_CURRENT','componentIndex',1);
+      end
+      % A local jet is the derivative column [p,yaw], orders 0..6.
+      % It is never constrained to the previous cycle's polynomial endpoint.
+      before=novelJet(ref.xd(:),(j-1)*D.H,start);baseJet(:,j)=before(:);
+      ticH=tic;[uNom,xd]=nominalHLC(obj,xhat,before(:),pnom,param);hlcMs=1000*toc(ticH);
+      guideInput=[];proposal=before;guideSkipped=false;guideFailed=false;rollbackExact=NaN;
+      pairedMs=NaN;pairedParity=NaN;sel=[];ms=0;
+      % ARM 1 no guide. ARM 2 retained LOCALJET ARM3 lazy/reset.
+      % ARM 3 packed MATLAB, ARM 4 packed MEX if build passed.
+      % Baseline computed only once, using original base-reference ranker.
+      clk=tic;ranker=makeRanker(D,xhat,uNom,up,mode,xd,ctx.C);
+      sel=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('select_return',D,xhat,prior,uNom,up,ranker,bank,objects,objectGeo,[],backend);
+      ms=1000*toc(clk);
+      incumbent=sel;
+      if arm>=2
+       oldSt=st;trialSt=st;
+       % Exact raw already certified: base objective is zero; legacy selector
+       % returns before guide scoring. Avoid generating a useless proposal.
+       guideSkipped=arm>=2&&(~sel.safe||isequal(sel.result.candidateInput,uNom(:)));
+       if ~guideSkipped
+        clk=tic;
+        try
+         evt=CBF_TRAJ_PHYSICAL_EVENT(packet);
+         ev=struct('active',evt.active,'returnGate',evt.returnGate,'same204',false);
+         argsGuide={st,ev,xhat(8:10),xhat(11:13),xhat(8:10)-D.p.L*xhat(14:16),before,parts,blend,opts};
+         [trialSt,proposal,dguide,qguide]=CBF_TRAJ_MOTION_CORRECTION('step',argsGuide{:});
+         checkJetShape(before,proposal,D.H,true);
+         trajMs=1000*toc(clk);
+         if trajMs>guideMax
+          guideMax=trajMs;guideSnapshot=struct('start',start,'time',ti,'method',mode,'mass',mass,'originalMs',trajMs,'args',{argsGuide},'after',proposal,'state',trialSt,'diagnostic',dguide,'partial',qguide);
+         end
+        catch ME
+         trajMs=1000*toc(clk);guideFailed=true;proposal=before;trialSt=oldSt;
+         guideErrors{end+1}=getReport(ME,'extended','hyperlinks','off');
+        end
+        if ~guideFailed&&~isequaln(proposal,before)
+         ticH=tic;
+         try
+          [guideInput,proposal]=nominalHLC(obj,xhat,proposal(:),pnom,param);
+          checkJetShape(xd,proposal,D.H,false);guideProposed=guideProposed+1;
+         catch ME
+          guideFailed=true;guideInput=[];proposal=before;trialSt=oldSt;
+          guideErrors{end+1}=getReport(ME,'extended','hyperlinks','off');
+         end
+         hlcMs=hlcMs+1000*toc(ticH);
+        end
+       end
+      end
+      clk=tic;
+      if arm>=2&&~isempty(guideInput)
+       try
+        sel=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('append_return_guide',sel,xhat,uNom,ranker,guideInput,backend);
+       catch ME
+        if startsWith(ME.identifier,'CBFBatch:')||backend>0,rethrow(ME);end
+        sel=incumbent;guideFailed=true;guideInput=[];proposal=before;trialSt=oldSt;
+        guideErrors{end+1}=getReport(ME,'extended','hyperlinks','off');
+       end
+      end
+      ms=ms+1000*toc(clk);
+      if ms>selectorMax
+       selectorMax=ms;
+       selectorSnapshot=struct('start',start,'time',ti,'arm',arm,'method',mode,'mass',mass,'originalMs',ms,'D',D,'x',xhat,'prior',prior,'raw',uNom,'up',up,'xd',xd,'C',ctx.C,'bank',{bank},'objects',objects,'geo',objectGeo,'guideInput',guideInput,'expected',sel);
+      end
+      transferReasons(j,:)={sel.transferReason,sel.planeReason,sel.guideReason};
+      if guideSkipped,transferReasons{j,3}='BASE_CERTIFIED_SKIP';end
+      if guideFailed,transferReasons{j,3}='GUIDE_EXCEPTION_ROLLBACK';end
+      % Same-state regression of the split selector, using original full
+      % selector with a fresh ranker. Diagnostic time excluded from runtime.
+      if arm>=2
+       clk=tic;rankerCheck=makeRanker(D,xhat,uNom,up,mode,xd,ctx.C);
+       check=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('select_return',D,xhat,prior,uNom,up,rankerCheck,bank,objects,objectGeo,guideInput);
+       pairedMs=1000*toc(clk);pairedParity=sameSelection(sel,check);
+       if ~pairedParity,stop='SPLIT_SELECTOR_PARITY_FAILED';break;end
+      end
+      if arm>=2
+       clk=tic;
+       if sel.guideAccepted
+        st=trialSt;xd=proposal;guideMode=st.mode;guideAccepted=guideAccepted+1;
+       elseif guideFailed
+        st=oldSt;rollbackExact=double(isequaln(st,oldSt));
+       else
+        st=CBF_TRAJ_MOTION_CORRECTION('reset');
+       end
+       trajMs=trajMs+1000*toc(clk);
+      end
+      % Audit the actual issued HLC jet, not just the guide proposal.
+      jetAudit=assertLocalJet(before,xd,D.H,false);
+      issued(:,j)=xd(:);uIssued=uNom;
+      if sel.guideAccepted,uIssued=guideInput;end
+      issuedNominal(:,j)=uIssued;
+      if ~sel.safe,stop='NO_CERTIFIED_SELECTION';break;end
+      if sel.cost>sel.baseCost,stop='OBJECTIVE_REGRESSION';break;end
+      if sel.switched
+       familySwitches=familySwitches+double(sel.design.proofThrust~=D.proofThrust);
+       planeSwitches=planeSwitches+double(sel.planeSwitched);
+       D=sel.design;prior=sel.prior;pre=truthSlack(D,x,prior);
+       if min(pre)<-1e-9,stop='TRANSFER_TRUTH_AUDIT_FAILED';break;end
+      end
+      maxPlanes=max(maxPlanes,numel(D.planes));
+      v=sel.result;u=v.candidateInput;U(:,j)=u;nom(:,j)=uNom;proof{j}=rmfield(sel,{'design','prior'});
+      % Independent exact same scalar gate, outside timed selector.
+      audit=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('step',D,xhat,prior,u);
+      parity=isequaln(audit,v);
+      if ~parity,stop='SCALAR_GATE_PARITY_FAILED';break;end
+      % Independently verify the common witness in the actually committed
+      % design after every transfer. Diagnostic only, not selector timing.
+      witnessAudit=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('step',D,xhat,prior);
+      witnessAngular=D.radius-witnessAudit.candidateAngleEndpointUpper;
+      if ~witnessAudit.conditionalCandidateSafe||witnessAngular<D.candidateAngularGuard
+       stop='COMMITTED_WITNESS_AUDIT_FAILED';break;
+      end
+      % Separate partial arithmetic audit. All supplied bounds still depend
+      % on the original analytic model; no global roundoff claim.
+      ar=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('arithmetic_audit',D,xhat,prior,u);
+      ba=struct('same',true,'maxRelativeError',0,'candidates',0,'exact',true);
+      if backend>0&&mod(j-1,10)==0&&numel(D.planes)<=96&&size(D.schedules,1)<=48
+       uc=[uNom,up,u, u+(uNom-u)*[.125 .25 .5 .75]];
+       ba=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('batch_audit',D,xhat,prior,uc,backend);
+       if ~ba.same||ba.maxRelativeError>1e-12,stop='BATCH_CANDIDATE_PARITY_FAILED';break;end
+      end
+      y0=state24(x,D.p.L);opt=odeset('RelTol',1e-10,'AbsTol',1e-12,'MaxStep',D.H/8);
+      [~,Z]=ode45(@(~,y)with_load_model_euler_for_HL(y,u,params),linspace(0,D.H,17),y0,opt);
+      phy=Inf;geoSlack=Inf;
+      for ii=1:size(Z,1)
+       [ps,gs]=physicalSlack(D,state19(Z(ii,:).'));phy=min(phy,ps);geoSlack=min(geoSlack,gs);
+      end
+      xn=state19(Z(end,:).');post=truthSlack(D,xn,v.nextInfo);
+      trace(j,:)=[ti,ms,hlcMs,sel.evaluations,sel.cost,norm(u-uNom),min(v.membershipRows),min(v.holdRows),min(v.successorRows), ...
+       D.radius-v.candidateAngleEndpointUpper,min(pre),min(post),phy,norm(xn(8:10)-before(1:3)),u(1),sel.baseCost,admissionMs,double(parity),trajMs,norm(xn(8:10)-xd(1:3)),guideMode,geoSlack,pairedMs,pairedParity,D.proofThrust,double(sel.switched),double(sel.planeSwitched),sel.transferAttempts,sel.transferEvaluations,sel.totalCandidateEvaluations,double(~isempty(guideInput)),double(sel.guideAccepted),numel(D.planes),double(guideSkipped),double(guideFailed),rollbackExact,jetAudit.maxInitialError,jetAudit.maxInteriorRelativeError,double(jetAudit.highOrdersExact),norm(xn(8:10)-localPosition(before,D.H)),norm(xn(8:10)-localPosition(xd,D.H)),min(witnessAudit.successorRows),witnessAngular,double(ar.conditionalArithmeticPass),min(ar.holdLower),min(ar.successorLower),ba.candidates,double(ba.exact),ba.maxRelativeError];
+      if min(post)<-1e-9||phy<-1e-9,stop='NUMERICAL_TRUTH_AUDIT_FAILED';break;end
+      if (geoSlack<D.clearanceGuard-1e-9||D.radius-v.candidateAngleEndpointUpper<D.candidateAngularGuard)
+       stop='GUARD_AUDIT_FAILED';break;
+      end
+      % Only AFTER the actual simulated interval is applied, publish a ZOH
+      % packet for the next trajectory cycle. Input box uses current parameters.
+      lo=[D.p.Tmin;-D.p.tauMax(:)];hi=[D.p.Tmax;D.p.tauMax(:)];
+      bounded=min(hi,max(lo,uIssued));
+      packet=struct('valid',true,'nominal',[bounded zeros(4,2)],'applied',[u zeros(4,2)], ...
+       'returnEligible',isequal(u,uIssued)&&all(uIssued>=lo&uIssued<=hi),'status','CERTIFIED_PREVIOUS_ZOH');
+      prior=v.nextInfo;x=xn;up=u;X(:,j+1)=x;nDone=j;
+      if j==80,first80Error=max(trace(1:80,14));end
+      if j==120,first120Error=max(trace(1:120,14));end
+     end
+    catch ME,stop=['ERROR:' ME.identifier ':' ME.message];end
+    total=trace(:,2)+trace(:,17)+trace(:,19);
+    rows=[rows;struct('start',start,'arm',arm,'method',mode,'mass',mass,'completedHolds',nDone,'expectedHolds',nHolds,'stop',{stop},'admissions',admitted, ...
+     'minSuccessor',min(trace(:,9),[],'omitnan'),'minAngular',min(trace(:,10),[],'omitnan'),'minTruePrior',min(trace(:,12),[],'omitnan'), ...
+     'minSampledPhysical',min(trace(:,13),[],'omitnan'),'minSampledPlaneGap',min(trace(:,22),[],'omitnan'),'maxBaseReferenceError',max(trace(:,14),[],'omitnan'),'maxIssuedReferenceError',max(trace(:,20),[],'omitnan'), ...
+     'selectorMedianMs',median(trace(:,2),'omitnan'),'selectorMaxMs',max(trace(:,2),[],'omitnan'),'maxCombinedMs',max(total,[],'omitnan'), ...
+     'over25Combined',nnz(total>25),'improvedCostHolds',nnz(trace(:,5)<trace(:,16)),'maxEvaluations',max(trace(:,4),[],'omitnan'), ...
+     'correctionHolds',nnz(trace(:,21)>0),'parityHolds',nnz(trace(:,18)==1),'familySwitches',familySwitches,'planeSwitches',planeSwitches,'first80MaxBaseError',first80Error,'finalVerticalVelocity',x(13),'finalThrust',up(1), ...
+     'pairedBaselineMedianMs',median(trace(:,23),'omitnan'),'pairedBaselineMaxMs',max(trace(:,23),[],'omitnan'),'pairedBaselineParityHolds',nnz(trace(:,24)==1),'guideProposed',guideProposed,'guideAccepted',guideAccepted,'maxPlanes',maxPlanes,'scheduleMex',false,'maxTotalCandidateEvaluations',max(trace(:,30),[],'omitnan'),'finalSpeed',norm(x(11:13)),'maxAbsVerticalVelocity',max(abs(X(13,:)),[],'omitnan'),'first120MaxBaseError',first120Error, ...
+     'guideSkipped',nnz(trace(:,34)==1),'guideFailures',nnz(trace(:,35)==1),'rollbackExactCount',nnz(trace(:,36)==1),'jetInitialMaxError',max(trace(:,37),[],'omitnan'),'jetInteriorMaxRelativeError',max(trace(:,38),[],'omitnan'),'jetHighOrdersExactHolds',nnz(trace(:,39)==1),'maxLocalEndpointBaseError',max(trace(:,40),[],'omitnan'),'maxLocalEndpointIssuedError',max(trace(:,41),[],'omitnan'),'minWitnessSuccessor',min(trace(:,42),[],'omitnan'),'minWitnessAngular',min(trace(:,43),[],'omitnan'),'backend',backend,'arithmeticPassHolds',nnz(trace(:,44)==1),'minArithmeticHold',min(trace(:,45),[],'omitnan'),'minArithmeticSuccessor',min(trace(:,46),[],'omitnan'),'batchAuditCandidates',sum(trace(:,47),'omitnan'),'batchAuditMaxRelativeError',max(trace(:,49),[],'omitnan'))]; %#ok<AGROW>
+    runs{end+1}=struct('start',start,'arm',arm,'method',mode,'mass',mass,'trace',trace,'trueState',X,'appliedInput',U,'nominalInput',nom,'issuedNominalInput',issuedNominal,'proof',{proof},'admission',admission,'baseJet',baseJet,'issuedJet',issued,'stop',stop,'transferReasons',{transferReasons},'guideErrors',{guideErrors});
+    if ~isempty(guideSnapshot),guideSnapshots{end+1}=guideSnapshot;end %#ok<AGROW>
+    if ~isempty(selectorSnapshot),selectorSnapshots{end+1}=selectorSnapshot;end %#ok<AGROW>
+    fprintf('[INTEGRATION LOOP] %.3f arm=%d method=%d m=%.3f holds=%d/%d %s\n',start,arm,mode,mass,nDone,nHolds,stop);
+   end
+  end
+ end
+end
+result=struct('summary',struct2table(rows),'families',familyRows,'familyRaw',{familyRaw},'runs',{runs}, ...
+ 'traceColumns',{{'time','selectorMs','hlcMs','evaluations','cost','inputDelta','member','hold','successor','angularSlack','truePriorBefore','truePriorAfter','sampledPhysical','baseReferenceError','thrust','baseCost','admissionMs','scalarParity','trajectoryMs','issuedReferenceError','guideMode','sampledPlaneGap','pairedBaselineMs','pairedBaselineParity','proofThrust','switched','planeSwitched','transferAttempts','transferEvaluations','totalCandidateEvaluations','guideProposed','guideAccepted','planeCount','guideSkipped','guideFailed','rollbackExact','jetInitialError','jetInteriorRelativeError','jetHighOrdersExact','localEndpointBaseError','localEndpointIssuedError','witnessSuccessor','witnessAngular','arithmeticPass','arithmeticHold','arithmeticSuccessor','batchAuditCandidates','batchAuditExact','batchAuditRelativeError'}},'thrustAudit',audits,'guideSnapshots',{guideSnapshots},'selectorSnapshots',{selectorSnapshots},'mexUsedForRanking',mexOK, ...
+ 'scope','Original plant/HLC and synthetic errors; arm1 event no guide; arm2 eager guide/reset; arm3 lazy guide/reset; arm4 lazy guide/rollback. Local C6 jets only, no intercycle constraints. 160 holds per run. Not full GUI/EKF or WCET.');
+disp(result.summary);
+end
+
+function P=guideParts(parts)
+% Copy only fields consumed by registered guide kernel; retain scene at
+% branch start and append new observation causally. Not a live sensor.
+P=struct('center',{},'kind',{},'params',{},'R',{},'obstacleName',{},'componentIndex',{});
+for j=1:numel(parts)
+ a=parts(j);P(end+1)=struct('center',a.center(:),'kind',char(a.kind),'params',a.params, ...
+  'R',getOr(a,'R',eye(3)),'obstacleName',char(getOr(a,'obstacleName',sprintf('OBS%d',j))), ...
+  'componentIndex',getOr(a,'componentIndex',1)); %#ok<AGROW>
+end
+end
+
+function y=oldPerturb(D,x,j)
+y=x;y(8:10)=y(8:10)+.8*D.errorBounds(1)*[sin(j);cos(j);0];y(11:13)=y(11:13)+.8*D.errorBounds(2)*[0;sin(j);cos(j)];
+y(5:7)=y(5:7)+.8*D.errorBounds(6)/sqrt(D.J(1))*[sin(j);0;0];
+end
+function y=boundedPerturb(D,x,j)
+% Explicit bounded trial errors in all six groups; not calibrated EKF.
+y=oldPerturb(D,x,j);e=D.errorBounds;
+a=.5*e(3)*cos(j);dq=[cos(a/2);sin(a/2);0;0];q=x(1:4);
+y(1:4)=[q(1)*dq(1)-q(2:4)'*dq(2:4);q(1)*dq(2:4)+dq(1)*q(2:4)+cross(q(2:4),dq(2:4))];
+n=x(14:16);v=cross(x(17:19),n);b=.5*min(e(4),e(5)/(1+norm(v)))*sin(j);
+M=[1 0 0;0 cos(b) -sin(b);0 sin(b) cos(b)];
+n=M*n;v=M*v;dir=cross([1;0;0],n);
+if norm(dir)>1e-12,v=v+.25*e(5)*cos(j)*dir/norm(dir);end
+y(14:16)=n;y(17:19)=cross(n,v);
+end
+function xd=novelJet(xd,t,start)
+% Smooth independent perturbation of the external jet, exact derivatives
+% 0..6, no future route or obstacle used by selector. Not actual TRAJ CARRY.
+J=reshape(xd,4,7);w=.8;axis=1+(start>28);amp=.15;
+for k=0:6,J(axis,k+1)=J(axis,k+1)+amp*w^k*sin(w*t+k*pi/2);end
+xd=J(:);
+end
+
+function ranker=makeRanker(D,x,raw,up,mode,xd,C)
+% Lazily cache D1 coefficients and normalization in this one selector call.
+% A safe raw nominal needs no coefficient generation at all.
+prepared=false;P=[];rs=[];zr=[];scale=[];center=[];
+ranker=@evaluate;
+ function costs=evaluate(U,clipped,lo,hi)
+  if ~prepared
+   scale=(hi-lo)/2;center=(hi+lo)/2;
+   if mode==4
+    X=state24(x,D.p.L);
+    if isfield(C,'offlineCoefficientMex')&&C.offlineCoefficientMex
+     K=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS_MEX(X,D.p,reshape(xd,4,7),C.gain{:});
+    else
+     K=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS(X,D.p,reshape(xd,4,7),C.gain{:});
+    end
+    P=K*C.residualInterpolation.physicalToNormalized;
+    seed=clipped;if seed(1)<=lo(1),seed(1)=(lo(1)+min(hi(1),max(lo(1),up(1))))/2;end
+    if seed(1)<=lo(1),seed(1)=center(1);end
+    zr=(raw-center)./scale;rt=P*basis(zr);[~,J]=basis((seed-center)./scale);
+    rs=max([sqrt(sum((P*J).^2,2)),abs(rt),1e-8*ones(4,1)],[],2);
+   end
+   prepared=true;
+  end
+  if mode==4
+   Z=(U-center)./scale;costs=sum(((P*(basis(Z)-basis(zr)))./rs).^2,1)+1e-6*sum((Z-zr).^2,1);
+  else
+   costs=sum(((U-raw)./scale).^2,1);
+  end
+ end
+end
+
+function [V,J]=basis(z)
+t=z(1,:);a=z(2,:);b=z(3,:);c=z(4,:);o=ones(size(t));n=zeros(size(t));Q=[o;a;b;c;a.^2;b.^2;c.^2;a.*b;a.*c;b.*c];V=[Q;t.*Q;t.^2.*Q(1:4,:);t.^3];
+if nargout>1,dQ=[n,n,n;o,n,n;n,o,n;n,n,o;2*a,n,n;n,2*b,n;n,n,2*c;b,a,n;c,n,a;n,c,b];J=[[zeros(10,1);Q;2*t*Q(1:4);3*t^2],[dQ;t*dQ;t^2*dQ(1:4,:);zeros(1,3)]];end
+end
+function [u,xd]=nominalHLC(obj,x,xd,p,par)
+y=state24(x,p(7));yaw=y(6);d=xd(4);a=[cos(d);sin(d);0];b=[cos(yaw);sin(yaw);0];delta=sign(cross(a,b))*acos(max(-1,min(1,a'*b)));xd(4)=yaw-delta(3);
+P=p(:).';vf=obj.Vfd_SuspendedLoadxyDst(par.dt,x,xd.',par.F1);vs=obj.Vs_SuspendedLoadxyDst(x,xd.',vf,P,par.F2,par.F3,par.F4);
+uf=obj.Uf_SuspendedLoadxyDst(x,xd.',vf,P);beta=obj.Beta2_SuspendedLoadxyDst(x,xd.',vf,P);alpha=obj.V2_alpha2_SuspendedLoadxyDst(x,xd.',vf,vs.',P);u=[uf(1);beta\alpha];assert(all(isfinite(u)),'HLC nonfinite');
+end
+function s=truthSlack(D,x,prior)
+N=reshape([D.planes.n],3,[]);q=x(14:16);qd=cross(x(17:19),q);Q=x(1:4);r=D.referenceQuaternion;v=r(1)*Q(2:4)-Q(1)*r(2:4)-cross(r(2:4),Q(2:4));if dot(r,Q)<0,v=-v;end
+h=D.Rref'*q;dh=D.Rref'*qd;ang=D.radius-norm(D.U*[2*v;x(5:7);h(1:2);dh(1:2)]);
+s=[ang;N'*(x(8:10)-D.referenceOffset*q)-prior.lowerPosition;N'*(x(11:13)-D.referenceOffset*qd)-prior.lowerVelocity];
+if h(3)>=0,s(1)=-Inf;end
+end
+function [s,geo]=physicalSlack(D,x)
+Q=x(1:4);b=[2*(Q(2)*Q(4)+Q(1)*Q(3));2*(Q(3)*Q(4)-Q(1)*Q(2));1-2*(Q(2)^2+Q(3)^2)];q=x(14:16);z=x(8:10)-D.referenceOffset*q;
+h=zeros(numel(D.planes),1);for k=1:numel(h),P=D.planes(k);a=P.n'*q;h(k)=P.n'*z-P.offset-P.s*a-P.factor*sqrt(P.base+P.d*a*a);end
+geo=min(max(h(D.schedules(:,1)),h(D.schedules(:,2))));s=min([b(3)-cosd(D.p.bodyDeg);-q(3)-cosd(D.p.cableDeg);-b'*q;geo]);
+end
+function y=state24(x,L)
+x=x(:);Q=x(1:4)/norm(x(1:4));v=Q(2:4);R=(Q(1)^2-v'*v)*eye(3)+2*(v*v')+2*Q(1)*[0,-v(3),v(2);v(3),0,-v(1);-v(2),v(1),0];e=[atan2(R(3,2),R(3,3));atan2(-R(3,1),hypot(R(3,2),R(3,3)));atan2(R(2,1),R(1,1))];q=x(14:16)/norm(x(14:16));qd=cross(x(17:19),q);w=cross(q,qd);y=[x(8:10)-L*q;e;x(11:13)-L*qd;x(5:7);x(8:13);q;w];
+end
+function x=state19(y)
+a=y(4)/2;b=y(5)/2;c=y(6)/2;Q=[cos(a)*cos(b)*cos(c)+sin(a)*sin(b)*sin(c);sin(a)*cos(b)*cos(c)-cos(a)*sin(b)*sin(c);cos(a)*sin(b)*cos(c)+sin(a)*cos(b)*sin(c);cos(a)*cos(b)*sin(c)-sin(a)*sin(b)*cos(c)];q=y(19:21)/norm(y(19:21));w=y(22:24)-q*(q'*y(22:24));x=[Q/norm(Q);y(10:12);y(13:18);q;w];
+end
+function k=sample(t,ti),k=find(abs(t-ti)<1e-7,1);assert(~isempty(k)&&k>1,'Exact snapshot not found');end
+function z=entry(R,k),if iscell(R),z=R{k};else,z=R(k);end,end
+function v=getOr(s,n,d),v=d;if isfield(s,n),v=s.(n);end,end
+function v=pct(x,p),x=sort(x(:));v=x(max(1,ceil(p*numel(x))));end
+
+function verifyGeneratedMex(folder)
+g=fullfile(folder,'GENERATED');m=load(fullfile(g,'CBF_D1_MEX_MANIFEST.mat'));
+name='CBF_REAL_JOINT_SD_HLC_COEFFICIENTS';
+assert(strcmp(m.release,version('-release'))&&strcmp(m.architecture,mexext));
+assert(strcmp(m.generatedSource,fileread(fullfile(g,[name '.m']))));
+assert(strcmp(which([name '_MEX']),fullfile(g,[name '_MEX.' mexext])));
+end
+
+function R=mexFullTrial(Rlog,A,t,repeats)
+% Entire existing nominal CBF, same immutable log context, fixed work.
+% MEX is used only for coefficient generation. All proof gates unchanged.
+times=[20.075 27.025 27.800 28.375];rows=struct([]);raw=cell(numel(times),1);
+for ii=1:numel(times)
+ ti=times(ii);k=sample(t,ti);z=entry(Rlog,k);prev=entry(Rlog,k-1);sen=entry(A,k);
+ b=z.cbf;ctx=prev.cbf.candidateCertificate;ctx.C.offlineFixedWorkReplay=true;
+ assert(b.success&&prev.cbf.success&&abs(sen.cbfSensorTime-ti)<1e-7);
+ settings=struct('referenceJet',z.xd(:));
+ cp=b.candidateCertificate.C;xx=state24(b.certificateState19(:),cp.p.L);
+ aa=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS(xx,cp.p,reshape(z.xd,4,7),cp.gain{:});
+ bb=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS_MEX(xx,cp.p,reshape(z.xd,4,7),cp.gain{:});
+ relativeError=norm(aa-bb,'fro')/max(1,norm(aa,'fro'));
+ if b.modelSource.useTrueState==1,settings.objectiveStateVector=z.x(:);end
+ args={b.certificateState19(:),b.nominalRaw(:),ctx.physicalParameters,sen.cbfObservedWorld,sen.cbfSensorReport,settings,ctx,prev.input(:)};
+ [u0,q0,i0]=CBF_REAL_JOINT_SD_FILTER('step',args{:});assert(i0.success,i0.status);
+ V=nan(repeats,2);parity=false(repeats,2);cold=nan(4,2);coldParity=false(4,2);
+ stage=nan(repeats,2,5);inputs=nan(4,repeats,2);messages=cell(repeats,2);
+ for j=1:4
+  for arm=mod((0:1)+j-1,2)+1
+   clear CBF_REAL_JOINT_SD_FILTER CBF_REAL_JOINT_SD_HLC_COEFFICIENTS CBF_REAL_JOINT_SD_HLC_COEFFICIENTS_MEX
+   args{7}.C.offlineCoefficientMex=(arm==2);
+   clk=tic;[u,q,in]=CBF_REAL_JOINT_SD_FILTER('step',args{:});cold(j,arm)=1000*toc(clk);
+   coldParity(j,arm)=sameGate(u,q,in,u0,q0,i0);
+  end
+ end
+ for j=1:8
+  for arm=1:2
+   args{7}.C.offlineCoefficientMex=(arm==2);
+   CBF_REAL_JOINT_SD_FILTER('step',args{:});
+  end
+ end
+ for j=1:repeats
+  for arm=mod((0:1)+j-1,2)+1
+   args{7}.C.offlineCoefficientMex=(arm==2);
+   clk=tic;[u,q,in]=CBF_REAL_JOINT_SD_FILTER('step',args{:});V(j,arm)=1000*toc(clk);
+   parity(j,arm)=sameGate(u,q,in,u0,q0,i0);messages{j,arm}=in.status;
+   if in.success,inputs(:,j,arm)=u;end
+   names={'admissionMs','membershipMs','inputSelectionMs','residualSetupMs','qpSolveMs'};
+   for h=1:numel(names),stage(j,arm,h)=getOr(in,names{h},NaN);end
+  end
+ end
+ for arm=1:2
+  rows=[rows;struct('time',ti,'backend',arm,'warmParity',nnz(parity(:,arm)),'coldParity',nnz(coldParity(:,arm)), ...
+   'repeats',repeats,'medianMs',median(V(:,arm)),'p99Ms',pct(V(:,arm),.99),'maxMs',max(V(:,arm)), ...
+   'over25',nnz(V(:,arm)>25),'coldMaxMs',max(cold(:,arm)),'coldOver25',nnz(cold(:,arm)>25), ...
+   'medianResidualMs',median(stage(:,arm,4),'omitnan'),'maxResidualMs',max(stage(:,arm,4),[],'omitnan'),'residualCalls',nnz(stage(:,arm,4)>0),'coefficientRelativeError',relativeError)]; %#ok<AGROW>
+ end
+ raw{ii}=struct('time',ti,'ms',V,'parity',parity,'coldMs',cold,'coldParity',coldParity,'stageMs',stage,'inputs',inputs,'messages',{messages});
+ fprintf('[FULL MEX] %.3f parity=%d/%d warm max %.3f/%.3f ms\n',ti,nnz(parity(:,2)),repeats,max(V(:,1)),max(V(:,2)));
+end
+R=struct('summary',struct2table(rows),'raw',{raw},'scope','Existing full nominal filter fixed-work snapshot replay, coefficient backend only. Cold function-clear and alternating warm; not WCET.');
+disp(R.summary);
+end
+
+function R=guideReplay(snapshots,repeats,build)
+sweepOK=isstruct(build)&&isfield(build,'sweepMex')&&build.sweepMex.ready;
+% Replay the EXACT pre-step guide arguments saved at each run's worst
+% measured guide cycle. Timing diagnostics are not included in parity.
+rows=struct([]);raw=cell(numel(snapshots),1);
+for j=1:numel(snapshots)
+ S=snapshots{j};args=S.args;
+ cold=nan(3,1);okCold=false(3,1);
+ for k=1:3
+  clear CBF_TRAJ_MOTION_CORRECTION
+  clk=tic;[st,after]=CBF_TRAJ_MOTION_CORRECTION('step',args{:});cold(k)=1000*toc(clk);
+  okCold(k)=isequaln(st,S.state)&&isequaln(after,S.after);
+ end
+ V=nan(repeats,1);ok=false(repeats,1);VM=V;okM=ok;argsM=args;
+ argsM{9}.offlineSweepMex=true;
+ if sweepOK,CBF_TRAJ_MOTION_CORRECTION('step',argsM{:});end
+ for k=1:repeats
+  for arm=mod((0:1)+k-1,2)+1
+   if arm==1
+    clk=tic;[st,after]=CBF_TRAJ_MOTION_CORRECTION('step',args{:});V(k)=1000*toc(clk);
+    ok(k)=isequaln(st,S.state)&&isequaln(after,S.after);
+   elseif sweepOK
+    clk=tic;[st,after]=CBF_TRAJ_MOTION_CORRECTION('step',argsM{:});VM(k)=1000*toc(clk);
+    okM(k)=isequaln(st,S.state)&&isequaln(after,S.after);
+   end
+  end
+ end
+ profile clear;profile on;cleanup=onCleanup(@()profile('off'));
+ for k=1:5,CBF_TRAJ_MOTION_CORRECTION('step',args{:});end
+ profile off;P=profile('info');clear cleanup
+ F=P.FunctionTable;[~,idx]=sort([F.TotalTime],'descend');idx=idx(1:min(15,numel(idx)));
+ top=struct('name',{F(idx).FunctionName},'calls',num2cell([F(idx).NumCalls]),'inclusiveMs',num2cell(1000*[F(idx).TotalTime]));
+ raw{j}=struct('warmMs',V,'warmParity',ok,'coldMs',cold,'coldParity',okCold,'profileTop',top,'mexWarmMs',VM,'mexParity',okM);
+ rows=[rows;struct('start',S.start,'time',S.time,'method',S.method,'mass',S.mass,'originalMs',S.originalMs, ...
+  'coldMaxMs',max(cold),'warmMedianMs',median(V),'warmMaxMs',max(V),'warmOver25',nnz(V>25),'sameCold',nnz(okCold),'sameWarm',nnz(ok), ...
+  'originalGeometryMs',getOr(S.diagnostic,'geometryMs',NaN),'mexReady',sweepOK,'mexMedianMs',median(VM,'omitnan'),'mexMaxMs',max(VM,[],'omitnan'),'mexParity',nnz(okM))]; %#ok<AGROW>
+end
+if isempty(rows),R=[];return;end
+R=struct('summary',struct2table(rows),'raw',{raw},'scope','Guide step only (event construction excluded in replay); full pre-step snapshot, profiler separate from timing.');
+disp(R.summary);
+end
+
+function ok=sameSelection(a,b)
+a.design.offlineScheduleMex=false;b.design.offlineScheduleMex=false;
+a.prior.signature.offlineScheduleMex=false;b.prior.signature.offlineScheduleMex=false;
+if ~isempty(a.result.nextInfo),a.result.nextInfo.signature.offlineScheduleMex=false;end
+if ~isempty(b.result.nextInfo),b.result.nextInfo.signature.offlineScheduleMex=false;end
+ok=isequaln(a,b);
+end
+
+
+function q=assertLocalJet(base,issued,H,strictYaw)
+% Derivative-major 4-by-7 jet: rows XYZ/yaw, columns derivative orders 0:6.
+% The original guide changes only XYZ position and velocity. Represent
+% exactly that local jet by a degree <=6 polynomial in physical time.
+% This proves local smoothness of the representative, NOT inter-tick
+% continuity or continuous application of HLC between ZOH samples.
+checkJetShape(base,issued,H,strictYaw);J=reshape(issued,4,7);
+% HLC may choose an equivalent yaw branch (constant offset); its existing
+% convention is preserved. Audit all other yaw derivatives exactly.
+C=J./factorial(0:6);err0=0;err=0;
+for k=0:6
+ c=C;for j=1:k,c=c(:,2:end).*(1:size(c,2)-1);end
+ err0=max(err0,max(abs(c(:,1)-J(:,k+1))));
+ for t=H*[0 .25 .5 .75 1]
+  a=c(:,end);for j=size(c,2)-1:-1:1,a=a*t+c(:,j);end
+  b=J(:,k+1:end)*(t.^(0:6-k)./factorial(0:6-k)).';
+  assert(all(isfinite(a))&&all(isfinite(b)),'CBFLocalJet:NonfinitePolynomial','Local polynomial evaluation is not finite.');
+  scale=max(1,sum(abs(J(:,k+1:end)).*(abs(t).^(0:6-k)./factorial(0:6-k)),2));
+  err=max(err,max(abs(a-b)./scale));
+ end
+end
+assert(err<=128*eps,'CBFLocalJet:DerivativeIdentity','Local polynomial derivative evaluations disagree.');
+q=struct('maxInitialError',err0,'maxInteriorRelativeError',err,'highOrdersExact',true);
+end
+
+function checkJetShape(base,issued,H,strictYaw)
+% Cheap pre-HLC gate. At H<=1 this bound also excludes overflow of the
+% seven-term polynomial and derivative evaluations on [0,H].
+assert(numel(base)==28&&numel(issued)==28&&isreal(base)&&isreal(issued)&&all(isfinite(issued(:)))&&all(isfinite(base(:)))&&isscalar(H)&&H>0&&H<=1&&max(abs(issued(:)))<=realmax/16,'CBFLocalJet:Invalid','Invalid reference jet or sampling period.');
+B=reshape(base,4,7);J=reshape(issued,4,7);
+assert(isequaln(J(:,3:7),B(:,3:7))&&isequaln(J(4,2:7),B(4,2:7)),'CBFLocalJet:HigherDerivativesChanged','Reference derivatives required to be preserved were changed.');
+if strictYaw,assert(isequaln(J(4,:),B(4,:)),'CBFLocalJet:GuideYawChanged','Guide changed the yaw reference.');end
+end
+
+function p=localPosition(jet,H)
+J=reshape(jet,4,7);p=J(1:3,:)*(H.^(0:6)./factorial(0:6)).';
+end
+
+function R=localJetSelftest()
+% Independently chosen consecutive jets are allowed; no C6 joining gate.
+rngState=rng;cleanup=onCleanup(@()rng(rngState));rng(481,'twister'); %#ok<NASGU>
+err=0;
+for j=1:1000
+ B=randn(4,7).*10.^linspace(0,5,7);J=B;J(1:3,1:2)=J(1:3,1:2)+randn(3,2);
+ a=assertLocalJet(B,J,.025,true);err=max(err,a.maxInteriorRelativeError);
+end
+bad=J;bad(1,7)=bad(1,7)+1;rejected=false;
+try,assertLocalJet(B,bad,.025,true);catch ME,rejected=strcmp(ME.identifier,'CBFLocalJet:HigherDerivativesChanged');end
+assert(rejected,'CBFLocalJet:MutationNotRejected','Sixth derivative mutation was not rejected with the expected identifier.');
+R=struct('cases',1000,'maxRelativeError',err,'sixthDerivativeMutationRejected',rejected,'interCycleMatchingRequired',false,'onlineApplied',false);
+end
+
+function T=compareArms(S,runs)
+rows=struct([]);
+for i=1:height(S)
+ if S.arm(i)<3,continue;end
+ b=find(S.start==S.start(i)&S.method==S.method(i)&S.mass==S.mass(i)&S.arm==2);
+ assert(numel(b)==1,'CBFBatch:Baseline','Missing scalar baseline.');
+ B=runs{b};C=runs{i};complete=all(S.completedHolds([b i])==S.expectedHolds([b i]));
+ parity=complete&&isequaln(B.trueState,C.trueState)&&isequaln(B.appliedInput,C.appliedInput)&&isequaln(B.issuedJet,C.issuedJet)&&isequaln(B.proof,C.proof)&&S.guideFailures(i)==0&&S.pairedBaselineParityHolds(i)==S.expectedHolds(i);
+ rows=[rows;struct('start',S.start(i),'method',S.method(i),'mass',S.mass(i),'arm',S.arm(i),'backend',S.backend(i),'complete',complete,'exactHistoryParity',parity,'scalarMedianMs',S.selectorMedianMs(b),'trialMedianMs',S.selectorMedianMs(i),'scalarMaxMs',S.maxCombinedMs(b),'trialMaxMs',S.maxCombinedMs(i),'arithmeticPassHolds',S.arithmeticPassHolds(i),'candidateChecks',S.batchAuditCandidates(i),'trialFasterMedian',S.selectorMedianMs(i)<S.selectorMedianMs(b),'trialNoOverrun',S.over25Combined(i)==0)]; %#ok<AGROW>
+end
+T=struct2table(rows);
+end
+
+function R=selectorReplay(snapshots,repeats,build)
+% Worst measured cycle per run, replay 6 worst (all arms represented if available).
+% No profiler during timed runs. No use of real future data in selector.
+if isempty(snapshots),R=[];return;end
+M=cellfun(@(z)z.originalMs,snapshots);[~,order]=sort(M,'descend');
+order=order(1:min(6,numel(order)));backends=[0 1];
+if isfield(build,'batchMex')&&build.batchMex.ready,backends=[0 1 2];end
+rows=struct([]);raw=cell(numel(order),1);
+for ii=1:numel(order)
+ S=snapshots{order(ii)};N=numel(backends);times=nan(repeats,N);cold=nan(3,N);same=false(repeats,N);coldSame=false(3,N);
+ expected=runSelectorSnapshot(S,0);
+ for k=1:3
+  for z=mod((0:N-1)+k-1,N)+1
+   clear CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL
+   clk=tic;v=runSelectorSnapshot(S,backends(z));cold(k,z)=1000*toc(clk);coldSame(k,z)=sameSelection(v,expected);
+  end
+ end
+ for z=1:N,for k=1:4,runSelectorSnapshot(S,backends(z));end,end
+ for k=1:repeats
+  for z=mod((0:N-1)+k-1,N)+1
+   clk=tic;v=runSelectorSnapshot(S,backends(z));times(k,z)=1000*toc(clk);same(k,z)=sameSelection(v,expected);
+  end
+ end
+ top=cell(N,1);
+ for z=1:N
+  profile clear;profile on;cleanup=onCleanup(@()profile('off'));
+  for k=1:5,runSelectorSnapshot(S,backends(z));end
+  profile off;P=profile('info');clear cleanup
+  F=P.FunctionTable;[~,ix]=sort([F.TotalTime],'descend');ix=ix(1:min(20,numel(ix)));
+  top{z}=struct('name',{F(ix).FunctionName},'calls',num2cell([F(ix).NumCalls]),'inclusiveMs',num2cell(1000*[F(ix).TotalTime]));
+  rows=[rows;struct('start',S.start,'time',S.time,'sourceArm',S.arm,'method',S.method,'mass',S.mass,'backend',backends(z),'originalMs',S.originalMs,'coldMaxMs',max(cold(:,z)),'warmMedianMs',median(times(:,z)),'warmP95Ms',pct(times(:,z),.95),'warmMaxMs',max(times(:,z)),'over25',nnz(times(:,z)>25),'warmParity',nnz(same(:,z)),'coldParity',nnz(coldSame(:,z)),'repeats',repeats,'sameOriginal',sameSelection(expected,S.expected))]; %#ok<AGROW>
+ end
+ raw{ii}=struct('snapshot',S,'times',times,'cold',cold,'same',same,'coldSame',coldSame,'profileTop',{top});
+end
+R=struct('summary',struct2table(rows),'raw',{raw},'scope','Full robust selector plus base ranker, excludes HLC/guide generation/admission; alternating order, profiler separate. Cold means robust function clear, not full fresh MATLAB process.');
+disp(R.summary);
+end
+
+function v=runSelectorSnapshot(S,backend)
+ranker=makeRanker(S.D,S.x,S.raw,S.up,S.method,S.xd,S.C);
+v=CBF_REAL_JOINT_SD_ROBUST_ANGULAR_TERMINAL('select_return',S.D,S.x,S.prior,S.raw,S.up,ranker,S.bank,S.objects,S.geo,S.guideInput,backend);
+end

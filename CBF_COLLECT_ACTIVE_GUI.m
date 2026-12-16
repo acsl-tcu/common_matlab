@@ -4,6 +4,8 @@ function zipPath = CBF_COLLECT_ACTIVE_GUI(action, varargin)
 %   mainGUI
 %   % Run flight, result plots, video and other required GUI callbacks.
 %   zipPath = CBF_COLLECT_ACTIVE_GUI('export');
+%   disp(zipPath); % one char path, or a cell array of paths if split
+%   Each final ZIP is at most 500,000,000 bytes (500 MB).
 % All observed user files are included, regardless of Sim name.
 % mainGUI is archived but its unrelated mode menu is not expanded.
 % Expand direct, named, handle and configurable branch references recursively
@@ -103,7 +105,7 @@ if isempty(zipPath)
     stem=['CBF_ACTIVE_GUI_' datestr(now,'yyyymmdd_HHMMSS')];
     zipPath=fullfile(root,[stem '.zip']);
     suffix=1;
-    while isfile(zipPath) || isfolder(zipPath)
+    while cbf_output_exists(zipPath)
         zipPath=fullfile(root,sprintf('%s_%03d.zip',stem,suffix));
         suffix=suffix+1;
     end
@@ -113,7 +115,7 @@ end
 [~,~,ext]=fileparts(zipPath);
 if isempty(ext),zipPath=[zipPath '.zip'];elseif ~strcmpi(ext,'.zip'),error('OutputZip must end in .zip');end
 zipPath=cbf_abs(zipPath);
-if isfile(zipPath)||isfolder(zipPath),error('Output already exists: %s',zipPath);end
+if cbf_output_exists(zipPath),error('Output already exists: %s',zipPath);end
 [outdir,~,~]=fileparts(zipPath);
 if ~isfolder(outdir),mkdir(outdir);end
 
@@ -449,21 +451,13 @@ cbf_write_list(fullfile(stage,'README_RESTORE.txt'),{...
     'Configure MATLAB path after extracting. MathWorks installation is not copied.',...
     'Source content is read at export; do not edit files between flight and export.',...
     'No original file permissions, owner, ACL or elevated privileges are requested by the collector.'});
-% Explicit ZIP entries (including hidden files and empty directories).
-% Java ZIP stores ordinary path/content entries, not source file ACLs.
-ownedZip=false;
-try
-    jf=java.io.File(zipPath);
-    ownedZip=jf.createNewFile();
-    if ~ownedZip,error('Output already exists: %s',zipPath);end
-    cbf_zip_stage(stage,zipPath);
-catch ME
-    if ownedZip && isfile(zipPath),try,delete(zipPath);catch,end,end
-    rethrow(ME);
+% Only the archive-output step is changed: retain ordinary, independent ZIPs.
+zipPath=cbf_zip_export(stage,zipPath,500000000);
+if ischar(zipPath), displayedPaths={zipPath};else,displayedPaths=zipPath;end
+for j=1:numel(displayedPaths)
+    info=dir(displayedPaths{j});
+    fprintf('[CBF EXPORT] Created %s (%.3f MB)\n',displayedPaths{j},info.bytes/1e6);
 end
-if ~isfile(zipPath),error('ZIP was not created: %s',zipPath);end
-info=dir(zipPath);
-fprintf('[CBF EXPORT] Created %s (%.3f MiB)\n',zipPath,info.bytes/1048576);
 fprintf('[CBF EXPORT] Branch candidates=%d (missing=%d, review=%d)\n',numel(branchFiles),numel(branchMissing),numel(unique(branchReview)));
 fprintf('[CBF EXPORT] Archived=%d, runtime=%d (missing=%d), generator=%d (missing=%d)\n',...
     numel(original),numel(runtimeFiles),numel(runtimeMissing),numel(generatorFiles),numel(generatorMissing));
@@ -928,33 +922,228 @@ if n~=initialSize||n~=src.length()||n~=dst.length()||initialTime~=src.lastModifi
 end
 end
 
-function cbf_zip_stage(stage,zipPath)
-% ZIP built using ordinary ZipEntry paths; no Windows ACL/Unix mode metadata
-% copied from the source. Explicit entries avoid wildcard/hidden-file issues.
+function tf=cbf_output_exists(zipPath)
+% A previous multipart export occupies the same output stem too.
+[d,stem,~]=fileparts(zipPath);
+tf=isfile(zipPath)||isfolder(zipPath);
+if ~tf,tf=~isempty(dir(fullfile(d,[stem '_part*_of*.zip'])));end
+end
+
+function paths=cbf_zip_export(stage,zipPath,limit)
+% Normal exports preserve the original filename and char return value.
+% Multipart exports return a column cell array; disp(zipPath) still works.
+% No output is published until ALL archives pass size and CRC verification.
+[outdir,stem,~]=fileparts(zipPath);
+work=tempname(outdir);mkdir(work);
+workGuard=onCleanup(@()cbf_remove_stage(work)); %#ok<NASGU>
+whole=fullfile(work,'whole.zip');
+cbf_zip_stage(stage,whole);
+info=dir(whole);
+if info.bytes<=limit
+    cbf_publish_zips({whole},{zipPath},limit);
+    paths=zipPath;return
+end
+fprintf('[CBF EXPORT] ZIP exceeds %.0f MB; splitting automatically.\n',limit/1e6);
+% Use real compressed entry sizes from the original ZIP, plus conservative
+% header overhead. The final on-disk size is checked again for every part.
+budget=limit-max(128,min(1000000,floor(limit/20)));
+[names,weights]=cbf_zip_entries(whole);
+chunkRows=cell(0,5);
+chunkRoot='__CBF_SPLIT_FILES__';
+chunkId=0;
+for j=1:numel(names)
+    if weights(j)<=budget,continue;end
+    name=names{j};
+    if endsWith(name,'/'),error('ZIP directory entry exceeds size budget: %s',name);end
+    if chunkId==0
+        if isfolder(fullfile(stage,chunkRoot))||isfile(fullfile(stage,chunkRoot))
+            error('Reserved split-file directory already exists: %s',chunkRoot);
+        end
+        mkdir(fullfile(stage,chunkRoot));
+    end
+    chunkId=chunkId+1;
+    [cn,cr]=cbf_split_large_file(stage,name,chunkRoot,chunkId,budget);
+    chunkRows=[chunkRows;cr]; %#ok<AGROW>
+    % Mark the original entry as replaced; retain its staged bytes until
+    % all output parts are verified. Original source files are untouched.
+    names{j}='';weights(j)=0;
+    names=[names,cn]; %#ok<AGROW>
+    for q=1:numel(cn)
+        weights(end+1)=cbf_raw_zip_weight(stage,cn{q}); %#ok<AGROW>
+    end
+end
+keep=~cellfun('isempty',names);names=names(keep);weights=weights(keep);
+readme='README_SPLIT_ZIP.txt';
+cbf_write_list(fullfile(stage,readme),{...
+    'This export is split into independent standard ZIP archives.',...
+    'Keep all partNNN_ofNNN.zip files from the same export.',...
+    'Extract every part into ONE common destination folder (merge directories).',...
+    'Original project/, extra_N/, external/ paths are unchanged.',...
+    'MANIFEST_FILES.csv and MANIFEST_FILE_SIZES.csv describe the complete original snapshot.',...
+    'If MANIFEST_SPLIT_FILES.csv exists, individual oversized files are stored as binary chunks.',...
+    'The CSV lists original zip_path, chunk_path, chunk_index, chunk_bytes, original_bytes.',...
+    'After extracting all ZIPs, concatenate each original file''s chunks in increasing chunk_index.',...
+    'Concatenate bytes (not text), without separators, and verify original_bytes.',...
+    'All other files can be used directly after extraction.'});
+names{end+1}=readme;weights(end+1)=cbf_raw_zip_weight(stage,readme);
+if ~isempty(chunkRows)
+    manifest='MANIFEST_SPLIT_FILES.csv';
+    cbf_write_csv(fullfile(stage,manifest), ...
+        {'zip_path','chunk_path','chunk_index','chunk_bytes','original_bytes'},chunkRows);
+    names{end+1}=manifest;weights(end+1)=cbf_raw_zip_weight(stage,manifest);
+end
+% Put the complete snapshot manifests near the beginning and retain lexical
+% tree order for all remaining entries. Every entry occurs in exactly one ZIP.
+[~,order]=sort(names);names=names(order);weights=weights(order);
+assert(numel(unique(names))==numel(names),'Duplicate archive entry in multipart plan.');
+if any(weights>budget)
+    error('An archive metadata or chunk entry exceeds the split budget. Nothing published.');
+end
+groups={};current={};used=0;
+for j=1:numel(names)
+    if ~isempty(current)&&used+weights(j)>budget
+        groups{end+1}=current;current={};used=0; %#ok<AGROW>
+    end
+    current{end+1}=names{j};used=used+weights(j); %#ok<AGROW>
+end
+if ~isempty(current),groups{end+1}=current;end
+% Verify the actual output length, not just the packing estimate. In case
+% header/compression overhead differs, bisect and retry before publishing.
+temps={};done={};seq=0;
+while ~isempty(groups)
+    g=groups{1};groups(1)=[];
+    seq=seq+1;z=fullfile(work,sprintf('candidate_%06d.zip',seq));
+    cbf_zip_stage(stage,z,g);
+    info=dir(z);
+    if info.bytes>limit
+        delete(z);
+        if numel(g)==1,error('Single ZIP entry exceeds size limit: %s',g{1});end
+        mid=floor(numel(g)/2);groups=[{g(1:mid),g(mid+1:end)},groups];
+    else
+        temps{end+1}=z;done=[done,g]; %#ok<AGROW>
+    end
+end
+assert(isequal(sort(done),sort(names)),'Multipart entry coverage mismatch.');
+paths=cell(numel(temps),1);
+for j=1:numel(temps)
+    paths{j}=fullfile(outdir,sprintf('%s_part%03d_of%03d.zip',stem,j,numel(temps)));
+end
+cbf_publish_zips(temps,paths,limit);
+end
+
+function [names,weights]=cbf_zip_entries(zipPath)
+zf=java.util.zip.ZipFile(zipPath);
+guard=onCleanup(@()zf.close()); %#ok<NASGU>
+it=zf.entries();names={};weights=[];
+while it.hasMoreElements()
+    e=it.nextElement();n=char(e.getName());
+    names{end+1}=n; %#ok<AGROW>
+    weights(end+1)=double(e.getCompressedSize())+cbf_zip_name_overhead(n); %#ok<AGROW>
+end
+end
+
+function n=cbf_zip_name_overhead(name)
+% Local header, central directory, UTF-8 filename copies, data descriptor,
+% extra fields and generous ZIP64 allowance.
+n=2*numel(unicode2native(name,'UTF-8'))+256;
+end
+
+function w=cbf_raw_zip_weight(stage,name)
+f=dir(fullfile(stage,strrep(name,'/',filesep)));
+if numel(f)~=1||f.isdir,error('Missing staged entry: %s',name);end
+n=double(f.bytes);
+% New chunk/metadata entries lack measured compressed lengths. Allow for
+% DEFLATE expansion (1% plus 128 bytes is conservative for Java zlib).
+w=n+ceil(n/100)+128+cbf_zip_name_overhead(name);
+end
+
+function [names,rows]=cbf_split_large_file(stage,name,chunkRoot,id,budget)
+% Only an INDIVIDUAL oversized archive entry is byte-split. Chunk paths are
+% unique and the manifest retains the complete original hierarchical path.
+f=fullfile(stage,strrep(name,'/',filesep));info=dir(f);total=double(info.bytes);
+folder=sprintf('%s/file_%06d',chunkRoot,id);
+mkdir(fullfile(stage,folder));
+chunkMax=floor(0.90*budget); % room for DEFLATE/header overhead
+if chunkMax<1,error('Invalid chunk size budget.');end
+fin=fopen(f,'rb');if fin<0,error('Cannot open oversized staged file: %s',f);end
+guard=onCleanup(@()fclose(fin)); %#ok<NASGU>
+names={};rows=cell(0,5);remaining=total;part=0;
+while remaining>0
+    part=part+1;want=min(chunkMax,remaining);
+    rel=sprintf('%s/chunk_%06d.bin',folder,part);
+    cbf_write_chunk(fin,fullfile(stage,rel),want);
+    names{end+1}=rel; %#ok<AGROW>
+    rows(end+1,:)={name,rel,num2str(part,'%.0f'),num2str(want,'%.0f'),num2str(total,'%.0f')}; %#ok<AGROW>
+    remaining=remaining-want;
+end
+if ~isempty(fread(fin,1,'*uint8')),error('Oversized staged file changed: %s',name);end
+end
+
+function cbf_write_chunk(fin,dest,n)
+fout=fopen(dest,'wb');if fout<0,error('Cannot create chunk: %s',dest);end
+guard=onCleanup(@()fclose(fout)); %#ok<NASGU>
+remaining=n;
+while remaining>0
+    [bytes,count]=fread(fin,min(8*1024*1024,remaining),'*uint8');
+    if count==0,error('Unexpected end of oversized staged file.');end
+    if fwrite(fout,bytes,'uint8')~=count,error('Cannot write complete chunk: %s',dest);end
+    remaining=remaining-count;
+end
+clear guard
+info=dir(dest);if info.bytes~=n,error('Chunk length mismatch: %s',dest);end
+end
+
+function cbf_publish_zips(temps,paths,limit)
+% Reserve output names without overwriting any pre-existing user file. Roll
+% back only files created by this call if a later reservation/move fails.
+owned={};
+try
+    for j=1:numel(paths)
+        f=java.io.File(paths{j});
+        if ~f.createNewFile(),error('Output already exists: %s',paths{j});end
+        owned{end+1}=paths{j}; %#ok<AGROW>
+    end
+    for j=1:numel(paths)
+        [ok,msg]=movefile(temps{j},paths{j},'f');
+        if ~ok,error('Cannot publish ZIP: %s : %s',paths{j},msg);end
+        info=dir(paths{j});
+        if numel(info)~=1||info.bytes>limit,error('Published ZIP exceeds limit or is missing: %s',paths{j});end
+    end
+catch ME
+    for j=1:numel(owned)
+        if isfile(owned{j}),try,delete(owned{j});catch,end,end
+    end
+    rethrow(ME);
+end
+end
+
+function cbf_zip_stage(stage,zipPath,names)
+% Standard ZIP with explicit relative paths, including hidden files/empty dirs.
 stage=cbf_abs(stage);
-[files,dirs,issues]=cbf_walk_generator(stage);
-if ~isempty(issues),error('Cannot enumerate temporary stage: %s',strjoin(issues,' | '));end
+if nargin<3
+    [files,dirs,issues]=cbf_walk_generator(stage);
+    if ~isempty(issues),error('Cannot enumerate temporary stage: %s',strjoin(issues,' | '));end
+    dirs=dirs(~strcmp(dirs,stage));
+    names=[cellfun(@(d)[strrep(cbf_rel(d,stage),'\','/') '/'],dirs,'UniformOutput',false), ...
+           cellfun(@(f)strrep(cbf_rel(f,stage),'\','/'),files,'UniformOutput',false)];
+end
 fos=java.io.FileOutputStream(zipPath);
 fosGuard=onCleanup(@()fos.close()); %#ok<NASGU>
 zos=java.util.zip.ZipOutputStream(fos);
 zipGuard=onCleanup(@()zos.close());
-names={};sizes=[];
-for j=1:numel(dirs)
-    if strcmp(dirs{j},stage),continue;end
-    name=[strrep(cbf_rel(dirs{j},stage),'\','/') '/'];
-    ze=java.util.zip.ZipEntry(name);
-    zos.putNextEntry(ze);zos.closeEntry();
-    names{end+1}=name;sizes(end+1)=0; %#ok<AGROW>
-end
-for j=1:numel(files)
-    f=files{j}; name=strrep(cbf_rel(f,stage),'\','/');
+sizes=zeros(1,numel(names));
+for j=1:numel(names)
+    name=names{j};
     ze=java.util.zip.ZipEntry(name);
     zos.putNextEntry(ze);
-    jf=java.io.File(f);
-    n=javaMethod('copy','java.nio.file.Files',jf.toPath(),zos);
+    if ~endsWith(name,'/')
+        f=fullfile(stage,strrep(name,'/',filesep));
+        jf=java.io.File(f);
+        n=javaMethod('copy','java.nio.file.Files',jf.toPath(),zos);
+        if n~=jf.length(),error('ZIP copy length differs: %s',f);end
+        sizes(j)=double(n);
+    end
     zos.closeEntry();
-    if n~=jf.length(),error('ZIP copy length differs: %s',f);end
-    names{end+1}=name;sizes(end+1)=double(n); %#ok<AGROW>
 end
 zos.finish();clear zipGuard
 % Verify actual ZIP entry names and uncompressed sizes before success.
@@ -1034,5 +1223,57 @@ zf=java.util.zip.ZipFile(z);zc=onCleanup(@()zf.close()); %#ok<NASGU>
 assert(zf.size()==numel(expected),'Selftest: wrong ZIP entry count.');
 assert(isempty(zf.getEntry('cbf_fixture_unused.m')),'Selftest: unrelated file archived.');
 clear zc
+cbf_selftest_split(root);
 fprintf('[CBF EXPORT SELFTEST] PASS: literal/branch selection, local resolution, ZIP/CRC. Full profiler integration not tested.\n');
+end
+
+
+function cbf_selftest_split(root)
+% Exercise the production splitter with a tiny cap, not 500 MB of test data.
+stage=fullfile(root,'split_stage');mkdir(stage);
+folder=fullfile(stage,'project','nested');mkdir(folder);
+mkdir(fullfile(folder,'empty'));
+rs=RandStream('mt19937ar','Seed',12345);
+originals={'project/nested/a.bin','project/nested/b.bin','project/nested/large.bin','project/.hidden'};
+lengths=[40000,40000,130000,17];
+for j=1:numel(originals)
+    f=fullfile(stage,originals{j});fid=fopen(f,'wb');assert(fid>=0);
+    guard=onCleanup(@()fclose(fid));
+    bytes=uint8(randi(rs,[0 255],lengths(j),1));
+    assert(fwrite(fid,bytes,'uint8')==lengths(j));clear guard
+end
+cap=65536;
+paths=cbf_zip_export(stage,fullfile(root,'split_fixture.zip'),cap);
+assert(iscell(paths)&&numel(paths)>1,'Selftest: expected multipart ZIP.');
+restore=fullfile(root,'merged');mkdir(restore);
+for j=1:numel(paths)
+    info=dir(paths{j});assert(info.bytes<=cap,'Selftest: ZIP exceeds cap.');
+    unzip(paths{j},restore);
+end
+assert(isfolder(fullfile(restore,'project','nested','empty')),'Selftest: empty directory lost.');
+for j=[1,2,4]
+    assert(isequal(cbf_test_read(fullfile(stage,originals{j})), ...
+        cbf_test_read(fullfile(restore,originals{j}))),'Selftest: normal file mismatch.');
+end
+% Read back the split-file manifest and reconstruct by ordered binary chunks.
+t=readtable(fullfile(restore,'MANIFEST_SPLIT_FILES.csv'),'TextType','string');
+assert(all(strcmp(t.zip_path,originals{3})),'Selftest: wrong original chunk path.');
+assert(all(t.original_bytes==lengths(3)),'Selftest: wrong original size.');
+[~,order]=sort(t.chunk_index);data=uint8([]);
+for j=reshape(order,1,[])
+    bytes=cbf_test_read(fullfile(restore,char(t.chunk_path(j))));
+    assert(numel(bytes)==t.chunk_bytes(j));data=[data;bytes]; %#ok<AGROW>
+end
+assert(isequal(data,cbf_test_read(fullfile(stage,originals{3}))),'Selftest: chunk reconstruction mismatch.');
+% Also check unsplit char return and overwrite protection.
+small=fullfile(root,'small_stage');mkdir(small);cbf_write_list(fullfile(small,'a.txt'),{'hello'});
+z=fullfile(root,'small_fixture.zip');r=cbf_zip_export(small,z,cap);
+assert(ischar(r)&&strcmp(r,z));
+assert(cbf_output_exists(z)&&cbf_output_exists(fullfile(root,'split_fixture.zip')));
+fprintf('[CBF EXPORT SELFTEST] PASS: multipart size cap, hierarchy, hidden/empty entries, oversized file reconstruction, single ZIP compatibility.\n');
+end
+
+function bytes=cbf_test_read(f)
+fid=fopen(f,'rb');assert(fid>=0);guard=onCleanup(@()fclose(fid)); %#ok<NASGU>
+bytes=fread(fid,inf,'*uint8');
 end

@@ -5,6 +5,7 @@ function varargout=CBF_REAL_JOINT_SD_FILTER(action,varargin)
 % on the registered production path. Simulation research; conditional proof.
 switch char(action)
  case 'prepare',varargout={prepareFilter(varargin{:})};
+ case 'observed_scene',[varargout{1:2}]=readObservedEllipsoids(varargin{:}); % read-only diagnostic
  case 'step',[varargout{1:3}]=filterStep(varargin{:});
  case 'runtime_regression',varargout={testExactRuntimeReuse(varargin{:})};
  case 'direct_admission_regression',varargout={testDirectAdmission(varargin{:})};
@@ -629,7 +630,7 @@ if ~isfinite(row{32}),row{32}=1000*toc(tt);end
   if mode==4,if sharedFeasibleOptimizer,RR=centeredVirtualResidual(Z(1:4,:));else,RR=[(evaluateInputResidual(E,UP)-E.rt)./E.rs;1e-3*(Z(1:4,:)-zref(1:4))];end;else,RR=Z(1:4,:)-zref(1:4);end
   cc=sum(RR.^2,1);valid=isfinite(cc)&cc<bc;
   if sharedFeasibleOptimizer&&mode==1&&~isempty(best),dd=Z(1:4,:)-best(1:4);cc=sum(dd.^2+2*(best(1:4)-zref(1:4)).*dd,1);valid=isfinite(cc)&cc<0;end
-  if freeCertificateThrust,TT=decodeProofThrust(Z,UP);valid=valid&isfinite(TT)&TT>0&TT>=p.Tmin&TT<=p.Tmax;end
+  TT=[];if freeCertificateThrust,TT=decodeProofThrust(Z,UP);valid=valid&isfinite(TT)&TT>0&TT>=p.Tmin&TT<=p.Tmax;TT=TT(valid);end
   Z=Z(:,valid);UP=UP(:,valid);cc=cc(valid);
   if isempty(Z),optimizerStatistics(6)=optimizerStatistics(6)+1000*toc(tb50);return;end
   try
@@ -647,7 +648,9 @@ if ~isfinite(row{32}),row{32}=1000*toc(tt);end
    good=cachedGood;
    if any(uncached)
     optimizerStatistics(4)=optimizerStatistics(4)+nnz(uncached);evals=evals+nnz(uncached);
-    [gg,hh]=evaluateCandidateRows(Z(:,uncached),UP(:,uncached),nv);
+    % Exact same batch proof coordinate, no repeated angular envelope.
+    if freeCertificateThrust,Ec=E;Ec.nextCertificateThrust=TT(uncached);[gg,hh]=evaluateSafetyRows(Ec,S,pol,UP(:,uncached),nv);
+    else,[gg,hh]=evaluateCandidateRows(Z(:,uncached),UP(:,uncached),nv);end
     good(uncached)=all(isfinite(gg),1)&all(isfinite(hh),1)&all(gg>=0,1)&all(hh>=0,1);
    end
    [~,ord]=sort(cc,'ascend');oldBest=best;
@@ -956,7 +959,12 @@ function P=constructResidualPolynomial(E)
 D=E.C.residualInterpolation;
 % Direct generated coefficients, no online interpolation or residual grid.
 x=E.x;if isfield(E,'objectiveState'),x=E.objectiveState;end
-K=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS(x,E.C.p,E.rr,E.C.gain{:});
+if isfield(E.C,'offlineCoefficientMex')&&E.C.offlineCoefficientMex
+ assert(isfield(E.C,'offlineFixedWorkReplay')&&E.C.offlineFixedWorkReplay,'CBFJointSD:MexOfflineOnly');
+ K=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS_MEX(x,E.C.p,E.rr,E.C.gain{:});
+else
+ K=CBF_REAL_JOINT_SD_HLC_COEFFICIENTS(x,E.C.p,E.rr,E.C.gain{:});
+end
 P=K*D.physicalToNormalized;assert(all(isfinite(P(:))),'D polynomial nonfinite');
 end
 

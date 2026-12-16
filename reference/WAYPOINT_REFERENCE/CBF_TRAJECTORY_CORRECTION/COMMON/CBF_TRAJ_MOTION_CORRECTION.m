@@ -11,6 +11,8 @@ switch char(action)
   [st,after,d,q]=stepMotion(varargin{:});varargout={st,after,d,q};
  case 'geometry_runtime_regression'
   varargout={testSweptGeometryRuntime()};
+ case 'geometry_snapshot_diagnostic'
+  varargout={geometrySnapshotDiagnostic(varargin{:})};
  otherwise
   error('CBFTraj:Action','Unknown common kernel action.');
 end
@@ -773,12 +775,19 @@ for k=1:4
  switch k,case 1,M=eye(3);case 2,M=Qo;case 3,M=Qs;otherwise,M=Qo+Qs;end
  t=zeros(1,N);
  if any(shift~=0)
-  if k==1,b=shift;else,b=M\shift;end;den=dot(shift,b);
-  if den>1e-18
-   for j=1:N,t(j)=max(0,min(1,-dot(D(:,j),b)/den));end
-  end
+  % One factorization per SPD metric for all RHS, exact linear identity.
+  if k==1,b=shift;V=D;else,Y=M\[shift,D];b=Y(:,1);V=Y(:,2:end);end
+  den=dot(shift,b);
+  if den>1e-18,t=max(0,min(1,-(b.'*D)/den));end
+  A=V+b*t;
+  % Cancellation near a zero witness: use original solve for that column.
+  if k~=1
+   near=vecnorm(A,2,1)<=1e-9*max(1,vecnorm(V,2,1)+norm(b)*abs(t));
+   if any(near),A(:,near)=M\(D(:,near)+shift*t(near));end
+  else,A=D+shift*t;end
+ else
+  if k==1,A=D;else,A=M\D;end
  end
- if k==1,A=D+shift*t;else,A=M\(D+shift*t);end
  for j=1:N
   r=norm(A(:,j));if r>1e-12,axesByCenter{j}(:,end+1)=A(:,j)/r;end %#ok<AGROW>
  end
@@ -1016,7 +1025,17 @@ for j=1:numel(B)
  % Additional axes are candidate witnesses, not exact closest normals.
  if w>0
   % All three centers share the same translation and SPD metrics.
-  axesBatch=sweptAxesBatch186([b.d,b.d-w*o.backLook*n,b.d+w*o.forwardLook*n],b.Qo,b.Qs,shift);
+  centers=[b.d,b.d-w*o.backLook*n,b.d+w*o.forwardLook*n];
+  if isfield(o,'offlineSweepMex')&&o.offlineSweepMex
+   [pack,count]=CBF_TRAJ_SD_SWEEP_KERNEL_MEX(centers,b.Qo,b.Qs,shift);
+   if all(count>0)
+    axesBatch={pack(:,1:count(1),1),pack(:,1:count(2),2),pack(:,1:count(3),3)};
+   else
+    axesBatch=sweptAxesBatch186(centers,b.Qo,b.Qs,shift);
+   end
+  else
+   axesBatch=sweptAxesBatch186(centers,b.Qo,b.Qs,shift);
+  end
   C=[axesBatch{:},n,-n];
  else
   C=axes186(b.d,b.Qo,b.Qs,shift);
@@ -1685,4 +1704,30 @@ for k=1:shiftCases
 end
 assert(maxShiftError<1e-10&&signMismatch==0,'CBFTraj:RuntimeParity','Shift screen differs.');
 report=struct('cases',count*3,'maxAxisError',maxAxisError,'maxGapError',maxGapError,'shiftCases',shiftCases,'maxShiftError',maxShiftError,'signMismatch',signMismatch);
+end
+
+
+function report=geometrySnapshotDiagnostic(p,pD,parts,phys,before)
+% Offline microbenchmark: same geometry builder and one full reference
+% corridor call. This is not the entire motion correction state machine.
+p=p(:);pD=pD(:);before=before(:);
+assert(numel(p)==3&&numel(pD)==3&&numel(before)==28);
+o=directionOptions158();o=stallOptions162(o,.025);
+% COMMON_JOINT_ZOH registered full-cable geometry, as in INIT.
+options=struct('droneRadius',phys.rQ,'loadRadius',phys.rL,'cableRadius',phys.rC, ...
+ 'safetyMargin',phys.clear,'fullCableEllipsoid',true);
+G=CBF_COMMON_GEOMETRY(struct('cableL',phys.L),options);
+flags=struct('cableObstacleEnabled',true,'droneSphereEnabled',true,'loadSphereEnabled',true,'offset',0);
+sh=dtShapes178(struct('cableL',phys.L),G,flags);
+spec=struct('systemDefinitions',sh,'groundDefinitions',sh,'groundNormal',[0;0;1],'groundPoint',zeros(3,1));
+[n,w,~]=localDirection(before(5:7),o);
+total=tic;build=tic;
+packet=geometryFromSpec205(spec,p,pD,parts);
+[B,hg,ng]=geometryKernel205(packet);
+buildMs=1000*toc(build);
+shiftClock=tic;
+[ok,ib,gap,ground]=commonShift188(B,hg,ng,before(1:3)-p,n,w,0,o);
+shiftMs=1000*toc(shiftClock);
+report=struct('totalMs',1000*toc(total),'buildMs',buildMs,'shiftMs',shiftMs,'pairs',numel(B), ...
+ 'witness',struct('clear',ok,'blocker',ib,'gap',gap,'ground',ground,'axes',{ {B.A} },'offset',{ {B.offset} }));
 end
