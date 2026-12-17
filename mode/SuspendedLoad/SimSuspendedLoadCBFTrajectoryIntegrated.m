@@ -8,14 +8,10 @@ cbfMode = 0;    % 0: 実入力CBF
 %%-----CBF診断表示設定-------
 cbfDiagConsole = true;  % 実行中の表示
 cbfDiagGraphs  = true;  % 終了後のグラフ
-% 6/7: 従来の sampled-data A/D1、8/9: 新 RPI A/D1（飛行前固定）
-realCBFId = 9; % 8=ROBUST_POSITIVE_INVARIANCE_A, 9=ROBUST_POSITIVE_INVARIANCE_D1
-rpiPayloadMassInterval = [0.132,0.144]; % 事前に宣言する質量区間（推定値で中心を移動しない）
-rpiStateSource = "ESTIMATE"; % SIM_TRUTH はシミュレーションの切り分け専用
-realCBFGeometryMode = 1;
-% 検知半径 [m]（CBF事前準備とセンサに共通の値）
-raSensorRadiusM = 5.0;
-% if cbfMode==0&&ismember(realCBFId,[8 9]),raSensorRadiusM=10.0;end
+% 0-7: existing methods; 8: legacy RPI; 9: adaptive mass RPI.
+% A/D1 and all method-specific settings are configured in the respective INIT.
+realCBFId = 9;
+raSensorRadiusM = 5.0; % common sensor radius [m]
 %%-----軌道修正方式の設定-------
 % "NONE"                : 軌道修正なし（CBFは別設定）
 % "STALL_GUIDE"         : 従来方式（停滞誘導・適応的進行調整）
@@ -23,16 +19,12 @@ raSensorRadiusM = 5.0;
 % "PROGRESS_RETURN"     : 回避中の進行速度補正・段階的復帰
 % "HLC_LAYER_DECOUPLED" : HLC階層間干渉抑制（飛行前に実際のHLC設定から計算）
 % 新3方式は実入力CBF ID3・dt=0.025 sのSim検証用。
-% "LOCAL_EXP_C6"        : 新RPI専用、解析的C6局所修正・認証付き解除
-trajCorrectionMethod = "LOCAL_EXP_C6";
+% "LOCAL_EXP_C6"        : legacy RPI C6 trajectory
+% "ADAPTIVE_RPI_LAYER_DECOUPLED" : adaptive RPI + R6 motion correction
+trajCorrectionMethod = "ADAPTIVE_RPI_LAYER_DECOUPLED";
 trajMethodInfo = CBF_TRAJ_METHOD_INFO(trajCorrectionMethod);
 trajCorrectionMethod = string(trajMethodInfo.name);
 trajCorrectionEnabled = trajMethodInfo.enabled;
-if cbfMode==0&&ismember(realCBFId,[8 9])
-    assert(ismember(trajCorrectionMethod,["NONE","LOCAL_EXP_C6"]),'CBFTraj:RPICompatibility','For RPI select NONE or LOCAL_EXP_C6.');
-else
-    assert(trajCorrectionMethod~="LOCAL_EXP_C6",'CBFTraj:RPIRequired','LOCAL_EXP_C6 requires RPI CBF ID 8 or 9.');
-end
 assert(cbfMode == 0 || ~trajCorrectionEnabled, ...
     'CBFTraj:VirtualUnsupported', ...
     '仮想入力CBFでは軌道修正方式をNONEにしてください。');
@@ -50,8 +42,8 @@ fprintf("表示物\nref:[px, py, pz]  est:[px, py, pz]  U:[T, tx, ty, tz]  mL\n\
 % drone plant setting
 agent = DRONE;
 agent.parameter = DRONE_PARAM_SUSPENDED_LOAD("DIATONE");
-agent.parameter.set("loadmass",0.14);%0.0968);%0.968
-agent.parameter.set("cableL",2.0);%0.0968);%0.968
+agent.parameter.set("loadmass",0.14);
+agent.parameter.set("cableL",2.0);
 initial_state.q  = [0; 0; 0];
 initial_state.w  = [0; 0; 0];
 initial_state.vL = [0; 0; 0];
@@ -63,7 +55,7 @@ initial_state.v = [0; 0; 0];
 % Note: set the model error after setting "plant"
 agent.plant = MODEL_CLASS(agent,Model_Suspended_Load(dt, initial_state,1,agent));%dt,initial,id,agent,modelName
 % agent.parameter.set("loadmass",0.01);%0.0968);%0.968
-agent.parameter.set("loadmass",0.14);%0.0968);%0.968
+agent.parameter.set("loadmass",0.14);
 
 % Sim only: getData works after setting "plant"
 motive = Connector_Natnet_sim(dt, {{1,"p","q"},{1,"pL","pT"}}); % imitation of Motive camera (motion capture system)
@@ -103,7 +95,7 @@ L = agent.parameter.cableL;
 %%----------------------------------
 %ウェイポイントリファレンス
 flightRouteGenerator = "gen_wp_straight";
-flightNominalSpeed = 0.5;
+flightNominalSpeed = 1.0;
 flightRouteParams = {"speed", flightNominalSpeed};
 
 wpRef = WAYPOINT_REFERENCE(agent, ...
@@ -119,16 +111,8 @@ hlcParam = Controller_HL_Suspended_Load(dt, agent);
 
 switch cbfMode
     case 0
-        if ismember(realCBFId,[8 9])
-            rpiOptions=struct('payloadMassInterval',rpiPayloadMassInterval,'sensorRadiusM',raSensorRadiusM, ...
-                'stateSource',rpiStateSource,'auditTrueMembership',false);
-            hlc=HLC_SUSPENDED_LOAD_CBF_REAL(agent,hlcParam,realCBFId,rpiOptions);
-        elseif ismember(realCBFId,[6 7])
-            jointSampledDataOptions=struct('geometryMode',realCBFGeometryMode,'sensorRadiusM',raSensorRadiusM);
-            hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent,hlcParam,realCBFId,jointSampledDataOptions);
-        else
-            hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent, hlcParam, realCBFId);
-        end
+        hlc = HLC_SUSPENDED_LOAD_CBF_REAL(agent,hlcParam,realCBFId, ...
+            struct('sensorRadiusM',raSensorRadiusM));
 
     case 1
         hlc = HLC_SUSPENDED_LOAD_CBF_VIRTUAL(agent, hlcParam);
@@ -177,10 +161,8 @@ worldObstacles = DRONE_OBSTACLES( ...
     sceneName, ...
     approxMethod, ...
     chosenGround);
-if cbfMode==0&&ismember(realCBFId,[8 9])
-    % Check scenario type only; no obstacle position is used for design.
-    assert(isfield(worldObstacles,'dynamicIndices')&&isempty(worldObstacles.dynamicIndices), ...
-        'CBFRPI:StaticSceneRequired','New RPI modes require a static scene.');
+if cbfMode==0
+    CBF_REAL_VALIDATE_SCENE(hlc.cbfConfig,worldObstacles);
 end
 %% ============================================================
 % 球形模擬センサ
@@ -201,13 +183,8 @@ agent.sensor.set_function_class("cbf_spherical", ...
 agent.set_cha_allocation_for_all( ...
     "sensor", ["motive", "cbf_spherical"]);
 %% 軌道修正器の初期化・登録（障害物・センサ生成後）
+if cbfMode==0,CBF_TRAJ_VALIDATE_METHOD(hlc.cbfConfig,trajCorrectionMethod,dt);end
 if cbfMode == 0 && trajCorrectionEnabled
-    if trajMethodInfo.modern
-        assert(ismember(realCBFId,[3 4 5 6 7]) && abs(dt-.025)<1e-10, ...
-            'CBFTraj:Provider', ...
-            '選択方式は実入力CBF ID3/4/5/6/7・25msに対応しています。');
-    end
-
     % modeDir = fileparts(which('SimSuspendedLoadCBFTrajectoryIntegrated'));
     % assert(~isempty(modeDir),'CBFTraj:Path','Simのパスを確認してください。');
     % preflightRoot = fullfile(modeDir,'CBF_TRAJ_PREFLIGHT');

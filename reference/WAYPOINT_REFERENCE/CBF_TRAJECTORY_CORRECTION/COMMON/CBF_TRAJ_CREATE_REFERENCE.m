@@ -5,13 +5,14 @@ assert(isstruct(cfg)&&isfield(cfg,'correctionMethod'), ...
 info=CBF_TRAJ_METHOD_INFO(cfg.correctionMethod);
 assert(info.enabled,'CBFTraj:Disabled','NONE must not register cbf_traj.');
 cfg.correctionMethod=info.name;
-if ismember(cfg.hlc.cbfConfig.cbfId,[8 9])
-    assert(strcmp(info.name,'LOCAL_EXP_C6'),'CBFTraj:RPICompatibility','Use NONE or LOCAL_EXP_C6 with RPI A/D1.');
-end
+CBF_TRAJ_VALIDATE_METHOD(cfg.hlc.cbfConfig,info.name,cfg.dt);
 % Empty folder disables optional preflight CSV logging.
 if ~isfield(cfg,'preflightFolder'),cfg.preflightFolder='';end
 cfg.preflightFolder=char(cfg.preflightFolder);
-if strcmp(info.name,'LOCAL_EXP_C6')
+if strcmp(info.name,'ADAPTIVE_RPI_LAYER_DECOUPLED')
+    cfg.waypointRef.adaptiveProgress=true;
+    obj=CBF_ARPI_MOTION_REFERENCE(agent,cfg);
+elseif strcmp(info.name,'LOCAL_EXP_C6')
     obj=CBF_TRAJ_LOCAL_EXP_REFERENCE(agent,cfg);
 elseif info.modern
     assert((cfg.hlc.cbfConfig.cbfId==3||isfield(cfg.hlc.cbfConfig,'trajectoryGeometryProvider'))&&abs(cfg.dt-.025)<1e-10, ...

@@ -11,6 +11,8 @@ function cfg = CBF_REAL_INIT(cbfId,hlcParam,varargin)
 %   cbfId = 6 : JOINT_SAMPLED_DATA_A (new common sampled-data certificate)
 %   cbfId = 7 : JOINT_SAMPLED_DATA_D1 (new common sampled-data certificate)
 %
+%   cbfId = 8 : Legacy RPI, A/D1 selected in CBF_RPI_INIT
+%   cbfId = 9 : Adaptive mass RPI, A/D1 selected in CBF_ARPI_INIT
 % 方式固有設定は各生成器フォルダの INIT、数式と実行処理は既存 SCHEMES が管理。
 % 01 uses analytic ZOH jets only; prior experimental HOCBF and joint filter
 % are NOT called. No dynamic thrust extension is used.
@@ -24,7 +26,7 @@ validateattributes(hlcParam.dt,{'numeric'}, ...
     {'scalar','real','finite','positive'});
 
 cfg=struct('cbfId',double(cbfId),'dt',double(hlcParam.dt), ...
-    'failurePolicy','stop','lifecycleFcn',[],'sourceTemplateGenerated',false,'requiredSource',{{}},'executeInSource',false); % Generic HLC policy; each scheme may configure it
+    'failurePolicy','stop','lifecycleFcn',[],'sourceTemplateGenerated',false,'requiredSource',{{}},'executeInSource',false,'legacyRpiReferenceTrial',false,'referenceFcn',[],'staticSceneRequired',false); % Generic HLC policy; each scheme may configure it
 if cbfId==0
     cfg.name='OFF_NOMINAL_HLC';
     cfg.inputProfileKind='ZOH';cfg.cbfEnabled=false;cfg.executeFcn='';
@@ -60,12 +62,19 @@ if isempty(generatorRoot)
 end
 
 % New RPI schemes own their own generated MEX/data and lifecycle.
-if ismember(cbfId,[8 9])
+if cbfId==8
     assert(numel(varargin)==3,'CBFRPI:PrepareArguments','The RPI preparation requires the expected arguments.');
     sourceDir=fullfile(generatorRoot,'REAL','ROBUST_POSITIVE_INVARIANCE');
     assert(isfolder(sourceDir),'CBFRPI:SourceMissing','The RPI source folder is missing.');
     addpath(cbfDir,sourceDir,'-begin');
     cfg=CBF_RPI_INIT(cfg,hlcParam,varargin{1},varargin{2},varargin{3});
+    cfg.generatorRoot=generatorRoot;return
+end
+if cbfId==9
+    assert(numel(varargin)==3,'CBFARPI:PrepareArguments','Mode 9 requires agent and physical parameters.');
+    sourceDir=fullfile(generatorRoot,'REAL','ADAPTIVE_ROBUST_POSITIVE_INVARIANCE');
+    addpath(cbfDir,sourceDir,'-begin');
+    cfg=CBF_ARPI_INIT(cfg,hlcParam,varargin{1},varargin{2},varargin{3});
     cfg.generatorRoot=generatorRoot;return
 end
 

@@ -3,9 +3,16 @@ function cfg=CBF_RPI_INIT(cfg,hlcParam,raw,opts,agent)
 % USER SETTING: 1 = A (physical input change), 2 = D1 (HLC residual change).
 inputSelection = 2;
 assert(isscalar(inputSelection)&&ismember(inputSelection,[1 2]),'CBFRPI:InputSelection','Use 1 (A) or 2 (D1).');
-assert(ismember(cfg.cbfId,[8 9])&&abs(cfg.dt-.025)<1e-12,'CBFRPI:Period','RPI requires CBF ID 8 or 9 and a 25 ms period.');
+assert(cfg.cbfId==8&&abs(cfg.dt-.025)<1e-12,'CBFRPI:Period','RPI requires CBF ID 8 and a 25 ms period.');
 assert(isa(agent.plant,'MODEL_CLASS')&&strcmp(func2str(agent.plant.method),'with_load_model_euler_for_HL'),'CBFRPI:SimulationOnly','RPI requires the supported simulation plant model.');
-assert(isfield(opts,'payloadMassInterval')&&isfield(opts,'sensorRadiusM'),'CBFRPI:ExplicitContract','Declare a payload mass interval and observation radius.');
+% USER SETTINGS for legacy mode 8 (only at INIT).
+payloadMassInterval=[0.132,0.144];
+stateSourceDefault='ESTIMATE';
+auditTrueMembershipDefault=false;
+if ~isfield(opts,'payloadMassInterval'),opts.payloadMassInterval=payloadMassInterval;end
+if ~isfield(opts,'stateSource'),opts.stateSource=stateSourceDefault;end
+if ~isfield(opts,'auditTrueMembership'),opts.auditTrueMembership=auditTrueMembershipDefault;end
+assert(isfield(opts,'sensorRadiusM'),'CBFRPI:ExplicitContract','Declare the observation radius.');
 iv=double(opts.payloadMassInterval(:));validateattributes(iv,{'double'},{'numel',2,'positive','finite','real'});
 assert(iv(1)<=iv(2),'CBFRPI:MassInterval','Mass interval must be ordered.');
 p=double(raw(:));assert(numel(p)==9&&all(isfinite(p))&&all(p(8:9)==0),'CBFRPI:PhysicalParameters','Physical parameter vector is invalid or contains unsupported offsets.');
@@ -47,6 +54,7 @@ cfg.cbfEnabled=true;cfg.inputProfileKind='ZOH';cfg.failurePolicy='stop';cfg.exec
 cfg.lifecycleFcn=@CBF_RPI_LIFECYCLE;cfg.schemeFile='CBF_RPI_SCHEME.m';
 cfg.rpi=struct('D',D,'R',R,'interval',iv,'mode',mode,'F',F,'F2',F2,'F4',F4,'stateSource',stateSource, ...
  'sensorRadiusM',double(opts.sensorRadiusM),'inputSelection',inputSelection,'auditTrueMembership',auditMembership,'M',M,'geometryAudit',geo,'polytopeAudit',s,'designIndex',i);
+cfg.legacyRpiReferenceTrial=true;cfg.allowedTrajectoryMethods=["NONE","LOCAL_EXP_C6"];cfg.staticSceneRequired=true;
 cfg.rpiState=[];cfg.rpiKeys={};cfg.rpiLastTime=[];cfg.rpiPrevious=zeros(4,1);cfg.rpiIssued=[];cfg.rpiBase=[];cfg.rpiRequest=[];
 cfg.rpiTrajectoryActive=false;cfg.rpiNearCount=0;cfg.rpiLastTrial=-Inf;
 % Warmup uses only synthetic state and no observation or route.

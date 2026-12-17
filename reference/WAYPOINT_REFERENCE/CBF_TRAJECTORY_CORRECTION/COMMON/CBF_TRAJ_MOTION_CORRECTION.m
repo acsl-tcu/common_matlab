@@ -1521,6 +1521,8 @@ if strcmp(actual{1},'972b6fc8549868883d44d97f0afa140d6a3d45a679c6de4f9c23d2c7bc9
 end
 % Only the ID6/7 INIT argument list changed; nominal HLC equations unchanged.
 if strcmp(actual{1},'1465c0291170438a7a72982cc3be8f70be20dcb9f8a048c47e187b1696229422'),expected{1}='1465c0291170438a7a72982cc3be8f70be20dcb9f8a048c47e187b1696229422';end
+% Mode 8/9 registration and reference hook only; original nominal equations unchanged.
+if strcmp(actual{1},'c478383c43062aad0b2768a721ac3d81d28d0677b0c61fd0374799314f905603'),expected{1}='c478383c43062aad0b2768a721ac3d81d28d0677b0c61fd0374799314f905603';end
 ok=strcmp(actual,expected(:));
 if ~isempty(folder)
     writetable(table(names(:),paths,actual,expected(:),ok,'VariableNames',{'source','path','actualSHA256','expectedSHA256','match'}),fullfile(folder,'HLC_SOURCE_CHECK.csv'));

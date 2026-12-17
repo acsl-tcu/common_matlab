@@ -112,13 +112,16 @@ methods
             if numel(varargin)>=2 && strcmp(char(varargin{2}),'0')
                 phase='0';
             end
-            if ismember(cfg.cbfId,[8 9])
+            if cfg.legacyRpiReferenceTrial
                 cfg.rpiRequest=[];
                 if strcmp(phase,'f')&&isfield(ref,'rpiRequest')
                     req=ref.rpiRequest;
                     assert(~isempty(varargin)&&abs(req.time-double(varargin{1}.t))<=1e-8,'CBFRPI:StaleReference','The requested reference timestamp is stale.');
                     cfg.rpiRequest=req;
                 end
+            end
+            if isfield(cfg,'referenceFcn')&&~isempty(cfg.referenceFcn)
+                cfg=cfg.referenceFcn(cfg,ref,xd,phase,varargin{:});
             end
             [cfg,newResult,bypass]=cfg.lifecycleFcn('prepare',cfg,obj.result,tmp,x,xd,phase,obj.lastAppliedInput);
             obj.result=newResult;
@@ -132,7 +135,7 @@ methods
         % RPI + LOCAL_EXP_C6 only: read-only nominal trial. Reuse the exact
         % accepted proposal; never commit the trial or run the accepted hold twice.
         releaseAccepted=false;releaseMs=0;cbfOut=[];
-        if ismember(cfg.cbfId,[8 9])&&~isempty(cfg.rpiRequest)&&cfg.rpiRequest.trial
+        if cfg.legacyRpiReferenceTrial&&~isempty(cfg.rpiRequest)&&cfg.rpiRequest.trial
             rt=tic;trialCfg=cfg;trialXd=cfg.rpiRequest.base(:);
             trialXd(4:4:28)=xd(4:4:28); % same yaw branch as issued jet
             [trialRaw,rc]=obj.rpiNominalInput(x,trialXd,P);
@@ -150,7 +153,7 @@ methods
         if isempty(cbfOut)
             cbfOut = CBF_REAL_DISPATCH(obj.self,cfg,x,tmp,P,Param.dt,varargin{:});
         end
-        if ismember(cfg.cbfId,[8 9])&&~isempty(cfg.rpiRequest)&&cbfOut.success
+        if cfg.legacyRpiReferenceTrial&&~isempty(cfg.rpiRequest)&&cbfOut.success
             req=cfg.rpiRequest;
             cbfOut.info.trajectoryActive=req.active&&~releaseAccepted;
             cbfOut.info.trajectoryNearCount=req.nearCount;
@@ -297,6 +300,10 @@ methods
             obj.pendingApplication=struct('id',obj.applicationSerial,'phase',phase, ...
                 'cfg',cfg,'profile',profile,'input',u,'info',obj.result.cbf, ...
                 'integrated',false,'projected',false,'endpoint',[],'expectedState',[]);
+            if isfield(cfg,'privateInfoFields')
+                private=intersect(fieldnames(obj.result.cbf),cfg.privateInfoFields);
+                obj.result.cbf=rmfield(obj.result.cbf,private);
+            end
         end
     end
 

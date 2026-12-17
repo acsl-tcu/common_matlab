@@ -8,7 +8,7 @@ properties (SetAccess=private)
 end
 methods
  function obj=CBF_TRAJ_LOCAL_EXP_REFERENCE(agent,cfg)
-  assert(ismember(cfg.hlc.cbfConfig.cbfId,[8 9]),'CBFTraj:RPIRequired','LOCAL_EXP_C6 requires RPI A/D1.');
+  assert(cfg.hlc.cbfConfig.legacyRpiReferenceTrial,'CBFTraj:RPIRequired','LOCAL_EXP_C6 requires legacy RPI mode 8.');
   obj.self=agent;obj.cfg=cfg;obj.returnTime=8;
   if isfield(cfg,'returnTime'),obj.returnTime=cfg.returnTime;end
   validateattributes(obj.returnTime,{'numeric'},{'scalar','finite','real','positive'});
