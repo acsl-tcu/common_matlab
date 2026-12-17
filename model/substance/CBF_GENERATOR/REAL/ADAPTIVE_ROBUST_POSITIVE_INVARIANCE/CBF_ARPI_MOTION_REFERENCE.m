@@ -100,8 +100,9 @@ classdef CBF_ARPI_MOTION_REFERENCE < handle
                 if ~isempty(A)&&A.S.certified&&abs(A.t0+A.S.tick*H-t)<=1e-8
                     S=A.S;assert(isfield(S,'lastJ'),'CBFARPI:CommittedJet','Missing committed jerk.');
                     if obj.profileCfg.arpi.localEscapeEnabled
-                        te=tic;[~,obj.escapeState,guidance,escapeDiag]=CBF_ARPI_LOCAL_ESCAPE( ...
-                            S,A.B.D,before,before,p,v,obj.escapeState,obj.profileCfg.arpi.escapeOptions);
+                        te=tic;opt=obj.profileCfg.arpi.escapeOptions;opt.geometryLimited=~isempty(A.lastHold)&&isfield(A.lastHold,'nominalObstacleLimited')&&A.lastHold.nominalObstacleLimited;
+                        [~,obj.escapeState,guidance,escapeDiag]=CBF_ARPI_LOCAL_ESCAPE( ...
+                            S,A.B.D,before,before,p,v,obj.escapeState,opt);
                         guideMs=1000*toc(te);
                     end
                     jet=[S.p,S.v,S.a,S.lastJ,zeros(3,3)];

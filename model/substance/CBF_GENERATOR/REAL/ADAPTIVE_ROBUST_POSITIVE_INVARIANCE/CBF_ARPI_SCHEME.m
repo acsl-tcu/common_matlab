@@ -7,6 +7,7 @@ assert(numel(P)==9&&isequal(P([1:5,7]),[d.m;d.J(:);d.g;d.L])&&all(P(8:9)==0)&&dt
 assert(~isempty(varargin)&&isprop(varargin{1},'t'),'CBFARPI:Clock','Missing current sample time.');t=double(varargin{1}.t);
 st=agent.plant.state;xt=[st.getq('compact');st.w(:);st.pL(:);st.vL(:);st.pT(:);st.wL(:)];
 q=double(agent.plant.param(:));assert(numel(q)==21&&isequal(q([1 6 7 8 9 21]),P([1:5,7])),'CBFARPI:PlantContract','Plant model differs from design.');
+info.simTrueMassKg=q(20);info.trueMassVariable=C.settings.trueMassVariable;info.massRateLimitKgPerSec=C.settings.massRate; % SIM diagnostics only
 if strcmp(C.stateSource,'SIM_TRUTH'),x=xt;end
 A=cfg.arpiSession;previous=cfg.arpiPrevious;
 assert(numel(previous)==4&&all(isfinite(previous)),'CBFARPI:PreviousInput','Previous actual hold required.');

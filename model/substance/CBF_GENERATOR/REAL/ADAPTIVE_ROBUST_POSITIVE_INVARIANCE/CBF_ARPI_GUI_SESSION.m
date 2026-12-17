@@ -44,5 +44,5 @@ assert(isstruct(T)&&isscalar(t)&&isfinite(t)&&abs(t-(A.t0+(A.S.tick+1)*A.B.H))<1
 assert(isequal(commandApplied(:),T.command(:)),'CBF:RpiSessionCommand','Applied command differs from admitted command');
 A.S=CBF_ARPI_ADAPTIVE_FLIGHT_COMMIT(T.next,T.report,commandApplied);
 A.registry=T.registry;A.previous=commandApplied(:);
-A.lastHold=struct('raw',T.raw,'applied',commandApplied(:),'kind',T.report.kind,'start',T.time,'end',t,'geometryActive',T.report.geometryActive);
+A.lastHold=struct('raw',T.raw,'applied',commandApplied(:),'kind',T.report.kind,'start',T.time,'end',t,'geometryActive',T.report.geometryActive,'nominalObstacleLimited',T.report.nominalObstacleLimited);
 end

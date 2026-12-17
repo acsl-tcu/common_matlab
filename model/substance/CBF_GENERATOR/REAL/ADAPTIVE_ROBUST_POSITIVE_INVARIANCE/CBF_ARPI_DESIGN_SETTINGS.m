@@ -1,17 +1,31 @@
-function [cfg,settings]=CBF_ARPI_DESIGN_SETTINGS(raw,dt,hlcParam,sensorRadius)
+function [cfg,settings]=CBF_ARPI_DESIGN_SETTINGS(raw,dt,hlcParam,sensorRadius,massMode)
 % User settings: physical error assumptions and design search bounds.
 % Change these deliberately; they are NOT guaranteed EKF error estimates.
 % Physical mass may differ between flights. A changing estimate is NOT a
 % changing true mass. Set a nonzero rate if the payload can change in flight.
 % This is an explicit model contract, not an estimate of the true mass.
 Tmax=20; % declared physical thrust limit [N]
-massRate=0; % kg/s; use e.g. 0.004 for genuinely variable payload
+% Optional fifth argument, set by Mode 9 Init. Default remains constant.
+if nargin<5||isempty(massMode)
+    massMode=struct('trueMassVariable',false,'massRate',0,'massOperatingRange',[]);
+end
+assert(isstruct(massMode)&&isscalar(massMode)&&all(isfield(massMode, ...
+    {'trueMassVariable','massRate','massOperatingRange'})), ...
+    'CBFARPI:MassMode','Invalid mass mode configuration.');
+flag=massMode.trueMassVariable;
+assert(islogical(flag)&&isscalar(flag),'CBFARPI:MassMode','Flag must be logical scalar.');
+massRate=massMode.massRate;
+assert(isnumeric(massRate)&&isreal(massRate)&&isscalar(massRate)&&isfinite(massRate)&& ...
+    ((flag&&massRate>0)||(~flag&&massRate==0)), ...
+    'CBFARPI:MassMode','Flag and mass rate disagree.');
 % Optional KNOWN physical range of the true payload during the entire flight.
 % [] means no additional bound beyond the thrust-limited physical domain.
 % A nonzero-rate indefinitely invariant certificate needs such a range
 % contained in one common certified bank; otherwise the old finite horizon
 % is retained, not silently removed.
-massOperatingRange=[];
+massOperatingRange=massMode.massOperatingRange;
+assert(~flag||~isempty(massOperatingRange),'CBFARPI:MassMode', ...
+    'Variable mass mode requires an explicit operating range.');
 if massRate==0
     epsMass=0.008;
     % Synthesis candidates centered on the configured nominal mass only.
@@ -33,7 +47,7 @@ if ~isempty(massOperatingRange)
         'CBFARPI:MassDomain','Declared mass range outside the physical domain.');
     massGridRange=massOperatingRange;
 end
-settings=struct('massRate',massRate,'massCompensationError',epsMass, ...
+settings=struct('trueMassVariable',flag,'massRate',massRate,'massCompensationError',epsMass, ...
     'massGridRange',massGridRange,'massOperatingRange',massOperatingRange);
 % Amax/AZ/Jmax are search ceilings, NOT certified numerical limits.
 % The generator and independent audit decide the actually admissible values.

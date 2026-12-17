@@ -3,7 +3,7 @@ function [u,kind,ok,diag,timing]=CBF_ARPI_FLIGHT_INPUT(B,j,z,a,raw,previous,mode
 % D1: existing polynomial objective search (nonconvex, no global claim).
 % Every non-backup input passes the original gate.
 % P may be the already generated 4x25 coefficient matrix or a lazy callback.
-timing=struct('coefficientMs',0,'mexGateMs',0,'matlabGateMs',0,'rayCapMs',0,'objectiveMs',0,'mexCalls',0,'matlabCalls',0,'rayCalls',0,'objectiveCalls',0,'prepareMs',0,'screenMs',0,'screenAll',false,'screenMarginLowerBound',NaN,'coefficientDetail',[]);
+timing=struct('coefficientMs',0,'mexGateMs',0,'matlabGateMs',0,'rayCapMs',0,'objectiveMs',0,'mexCalls',0,'matlabCalls',0,'rayCalls',0,'objectiveCalls',0,'prepareMs',0,'screenMs',0,'screenAll',false,'screenMarginLowerBound',NaN,'coefficientDetail',[],'nativeSelectionMs',0,'nativeSelectionUsed',false,'nativeSelectionFallback',false);
 c=B.C{j};g=B.gate{j};trim=[(c.m+B.currentMass)*norm(a+[0;0;c.g]);0;0;0];
 backup=trim+c.K*z;u=nan(4,1);ok=false;kind=0;diag=nan(6,1);checks=0;useMex=isfield(B,'inputBackend')&&strcmp(B.inputBackend,'mex');
 if any(~isfinite([z;a;backup]))||~ismember(mode,[1,2]),return;end
@@ -50,6 +50,27 @@ if mode==2
 end
 best=objective(backup);initial=best;
 if ~isfinite(best),return;end
+% Native A/D1 proposal. The original direct-input fast path above remains
+% lazy: D1 coefficients are never generated for an already admissible raw.
+% A native kind=2 is NOT a new certificate for backup; retain the feedback
+% theorem and original fallback below. Never apply an unverified proposal.
+if useMex&&isfield(B,'nativeInputBank')&&numel(previous)==4&&all(isfinite(previous))
+ pack=B.nativeInputBank{j};Pnative=zeros(4,25);if mode==2,Pnative=P;end
+ tm=tic;
+ [candidate,nativeKind,~]=CBF_ARPI_INPUT_SELECTION_MEX(pack.args{:},z,trim,raw,backup,pack.groups,pack.gs,previous,Pnative.',mode);
+ timing.nativeSelectionMs=1000*toc(tm);
+ if nativeKind==1||nativeKind==3
+  [verified,margin]=CBF_ARPI_CHECK_INPUT_CANDIDATE(c,g,z,trim,candidate);
+  co=objective(candidate);
+  if verified&&isfinite(co)&&co<=best+1e-12*max(1,abs(best))&& ...
+      (nativeKind~=1||isequal(candidate,raw))
+   u=candidate;kind=nativeKind;diag=[margin(1:2);checks;NaN;initial;co];
+   timing.nativeSelectionUsed=true;return;
+  end
+ end
+ % A failed numerical proposal cannot disable the original certified path.
+ timing.nativeSelectionFallback=true;
+end
 [anchor,~]=admit(backup);
 % In A, solve the four-variable convex minimum-change problem first.
 % The backup anchor is already certified. Reduced cuts are necessary

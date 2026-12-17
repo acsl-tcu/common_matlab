@@ -2,8 +2,12 @@ function [Y,G,proposal,diag]=CBF_ARPI_LOCAL_ESCAPE(S,D,before,corrected,pMeasure
 % Passage episode proposal ONLY. All safety witnesses are checked by CBF.
 % The committed geometry is one sample old; no map/truth/future obstacle use.
 % The returned translational jet is a single cubic on [0,H]; yaw is unchanged.
-Y=corrected(:);proposal=[];diag=struct('active',false,'planned',false,'goal',nan(3,1),'direction',nan(3,1),'distance',NaN,'dwell',0,'jet',zeros(3,7),'law','PASSAGE_QUINTIC_V3','front',NaN,'sideRemaining',NaN,'lateralHorizon',NaN,'lateralPlanFeasible',false);
+Y=corrected(:);proposal=[];diag=struct('active',false,'planned',false,'goal',nan(3,1),'direction',nan(3,1),'distance',NaN,'dwell',0,'jet',zeros(3,7),'law','LOCAL_PASSAGE_QUINTIC','front',NaN,'sideRemaining',NaN,'lateralHorizon',NaN,'lateralPlanFeasible',false);
+% Default options preserve compatibility with the existing isolated tests.
+opts=defaults(opts);D.nativeGuidance=opts.native;
 if isempty(G),G=struct('count',0,'active',false,'goal',zeros(3,1),'direction',zeros(3,1),'axis',zeros(3,1),'front',-Inf,'initialSide',0,'timeLeft',0);end
+if ~isfield(G,'ids'),G.ids=zeros(0,1);G.returning=false;G.returnIds=zeros(0,1);G.lastAttemptTick=-Inf;end
+forcePlan=false;
 p=S.p(:);v=S.v(:);a=S.a(:);H=D.H;
 % Use the most recent nonzero tangent of the original timed trajectory.
 % Retain that tangent for a local waypoint episode, not a global axis.
@@ -12,23 +16,51 @@ if ~G.active&&norm(before(5:7))>=1e-8
 end
 e=G.axis;
 if norm(e)<1e-8,e=before(1:3)-p;end
-if norm(e)<1e-8||isempty(S.ids),G.active=false;G.count=0;return;end
+if norm(e)<1e-8||isempty(S.ids),G.active=false;G.count=0;G.returning=false;G.ids=S.ids(:);return;end
 e=e/norm(e);
+% Return is performance-only; a changed sensed set invalidates the latch.
+if opts.corridorReturn&&G.returning
+ if isequal(S.ids(:),G.returnIds)&&returnCorridor(p,v,before,e,S,D),return;end
+ G.returning=false;
+end
+% Re-evaluate only on newly observed objects while still shifting sideways.
+% An already acquired lane is retained; no periodic angle re-optimization.
+if opts.reselectOnDetection&&G.active&&~isequal(S.ids(:),G.ids)
+ if any(~ismember(S.ids(:),G.ids))&&G.direction'*(G.goal-p)>D.ep
+  G.active=false;forcePlan=true;
+ end
+ G.ids=S.ids(:);
+end
 % A passage is not complete merely because a lateral waypoint is reached.
 % Keep its lateral clearance while passing the observed blocker(s).
 % All supports are computed from geometry already observed; this episode
 % only proposes motion. Current CBF rows still independently gate it.
 if G.active
  d=G.direction;side=d'*G.goal;front=G.front;
- for ii=1:numel(S.ids)
-  h=support([e,-e,d,-d],S.c(:,ii),S.Q(:,:,ii),D);
-  hi=h(1);lo=-h(2);dh=h(3);dl=-h(4);
-  if hi<=e'*p||lo>front+D.ep,continue;end
-  if dl<=side&&side<=dh+D.ep
-   side=max(side,dh+.6*D.ep);front=max(front,hi);
+ h=supportAll([e,-e,d,-d],S,D);leading=min(-h(2,:));
+ if D.nativeGuidance
+  vf=max([0,e'*v,e'*before(5:7)]);
+  r=CBF_ARPI_TRAJECTORY_GUIDANCE_MEX(3,h,[side;front;e'*p;d'*p;vf;D.H;D.Jmax;D.Amax;D.ep;double(opts.previewPassage)]);
+  side=r(1);front=r(2);leading=r(6);
+ else
+  for ii=1:numel(S.ids)
+   hi=h(1,ii);lo=-h(2,ii);dh=h(3,ii);dl=-h(4,ii);
+   if hi<=e'*p,continue;end
+   if lo>front+D.ep
+    if ~opts.previewPassage,continue;end
+    delta=max(0,dh+.6*D.ep-d'*p);
+    T=max([D.H,(60*delta/(.9*D.Jmax))^(1/3),sqrt((10/sqrt(3))*delta/D.Amax)]);
+    if lo-e'*p>max([0,e'*v,e'*before(5:7)])*T,continue;end
+   end
+   if dl<=side&&side<=dh+D.ep,side=max(side,dh+.6*D.ep);front=max(front,hi);end
   end
  end
  G.goal=G.goal+d*(side-d'*G.goal);G.front=front;
+ % Same-side passage can continue; release only if the local return
+ % corridor opens after acquiring the lateral clearance. No global route.
+ if opts.corridorReturn&&d'*(G.goal-p)<=D.ep&&e'*p>=leading&&returnCorridor(p,v,before,e,S,D)
+  G.active=false;G.count=0;G.returning=true;G.returnIds=S.ids(:);return;
+ end
  if e'*p>=front
   G.active=false;G.count=0;
  else
@@ -42,19 +74,20 @@ if G.active
 end
 % No geometric search in ordinary non-stalled flight. Preserve the axis update.
 stalled=norm(vMeasured)<opts.speedThreshold&&norm(before(1:3)-pMeasured)>opts.positionThreshold;
-if ~G.active&&~stalled,G.count=0;return;end
+early=opts.earlyIntervention&&opts.geometryLimited&&e'*(before(1:3)-p)>0;
+if ~G.active&&~stalled&&~early&&~forcePlan,G.count=0;return;end
 % Full certified shape support, including all three physical parts.
 rel=relevant(p,e,S,D);
 if isempty(rel),G.active=false;G.count=0;return;end
 if stalled,G.count=G.count+1;else,G.count=0;end
 dwell=max(1,ceil(opts.dwellSeconds/H));diag.dwell=G.count*H;
 retry=dwell;
-if G.count>=retry
+if forcePlan||G.count>=retry||(early&&S.tick-G.lastAttemptTick>=retry)
  prev=[];if norm(G.direction)>.5,prev=G.direction;end
  [ok,goal,d]=chooseGoal(p,v,e,before(1:3),S,D,rel,prev);
- G.count=0;diag.planned=true;
+ G.count=0;diag.planned=true;G.lastAttemptTick=S.tick;
  if ok
-  G.active=true;G.goal=goal;G.direction=d;G.axis=e;
+  G.active=true;G.goal=goal;G.direction=d;G.axis=e;G.ids=S.ids(:);G.returning=false;
   G.front=-Inf;
   for ii=rel(:)',G.front=max(G.front,support(e,S.c(:,ii),S.Q(:,:,ii),D));end
   G.initialSide=max(d'*(goal-p),D.ep);G.timeLeft=0;
@@ -73,7 +106,12 @@ function [j,G,feasible]=naturalJerk(p,v,a,before,D,G)
 % Receding quintic: lateral position, velocity and acceleration match the
 % committed state; terminal lateral position is the support goal, with v=a=0.
 % This is a performance proposal, NOT the certified ZOH stopping witness.
-d=G.direction;e=G.axis;H=D.H;rem=d'*(G.goal-p);vd=d'*v;ad=d'*a;
+d=G.direction;e=G.axis;H=D.H;
+if D.nativeGuidance
+ out=CBF_ARPI_TRAJECTORY_GUIDANCE_MEX(6,p,v,a,before(1:3),before(5:7),d,e,G.goal,[H;D.Jmax;D.Amax;D.AZ;max(G.initialSide,D.ep);G.timeLeft]);
+ j=out(1:3);G.timeLeft=out(4);feasible=logical(out(5));return;
+end
+rem=d'*(G.goal-p);vd=d'*v;ad=d'*a;
 L=max(G.initialSide,D.ep);lambda=min(.65,(D.Jmax/L)^(1/3));
 % Bounded fallback if the scalar polynomial cannot meet the limits.
 jd=lambda^3*rem-3*lambda^2*vd-3*lambda*ad;
@@ -130,6 +168,9 @@ diag.distance=abs(G.direction'*(G.goal-p));diag.jet=jet;diag.front=G.front;diag.
 end
 
 function ix=relevant(p,e,S,D)
+if D.nativeGuidance
+ ix=find(CBF_ARPI_TRAJECTORY_GUIDANCE_MEX(4,S.c,reshape(S.Q,9,[]),D.parts.',p,e,[D.ep;D.clear;D.theta_cable])>0);return;
+end
 ix=zeros(0,1);
 for i=1:numel(S.ids)
  c=S.c(:,i);Q=S.Q(:,:,i);
@@ -154,6 +195,11 @@ end
 [~,k]=max(sum(seeds.^2,1));q=seeds(:,k);
 if norm(q)<1e-10,[~,k]=min(abs(e));q=P(:,k);end
 q=q/norm(q);w=cross(e,q);w=w/norm(w);
+if D.nativeGuidance
+ use=~isempty(prev);if ~use,prev=zeros(3,1);end
+ r=CBF_ARPI_TRAJECTORY_GUIDANCE_MEX(2,q,w,S.c(:,ix),reshape(S.Q(:,:,ix),9,[]),D.parts.',[D.ep;D.clear;D.theta_cable;D.Amax;D.ground],p,v,ref,S.N.',S.b,prev,double(use));
+ ok=isfinite(r(1))&&r(1)<1e6;goal=r(2:4);d=r(5:7);return;
+end
 % Bounded work: 32 vectorized coarse evaluations and at most 4 refined
 % continuous local minima. This is not a global optimality certificate.
 theta=(0:31)*(2*pi/32)-pi;f=cost(theta);
@@ -199,4 +245,33 @@ for k=1:size(D.parts,1)
  r=max(r,D.ep+D.clear+min(old,cable+min(rad,rh*nxy+rad*abs(nz)))-si*nz);
 end
 h=c'*n+sqrt(max(0,sum(n.*(Q*n),1)))+r;
+end
+
+function h=supportAll(n,S,D)
+if D.nativeGuidance
+ h=CBF_ARPI_TRAJECTORY_GUIDANCE_MEX(1,n,S.c,reshape(S.Q,9,[]),D.parts.',[D.ep;D.clear;D.theta_cable]);
+else
+ h=zeros(size(n,2),numel(S.ids));for i=1:numel(S.ids),h(:,i)=support(n,S.c(:,i),S.Q(:,:,i),D).';end
+end
+end
+function ok=returnCorridor(p,v,Y,e,S,D)
+% Segment separation is only a return proposal, not a dynamic certificate.
+if D.nativeGuidance
+ r=CBF_ARPI_TRAJECTORY_GUIDANCE_MEX(5,S.c,reshape(S.Q,9,[]),D.parts.',p,v,Y(1:3),Y(5:7),e,[D.H;D.Jmax;D.Amax;D.sensor_radius;D.ep;D.clear;D.theta_cable]);ok=r(1)==1;return;
+end
+off=Y(1:3)-p;off=off-e*(e'*off);dist=norm(off);
+T=max([D.H,(60*dist/(.9*D.Jmax))^(1/3),sqrt((10/sqrt(3))*dist/D.Amax)]);
+reach=min(D.sensor_radius,max([0,e'*v,e'*Y(5:7)])*T);goal=p+off+e*reach;seg=goal-p;ss=seg'*seg;ok=false;
+for i=1:numel(S.ids)
+ c=S.c(:,i);t=min(1,max(0,seg'*(c-p)/max(ss,1e-30)));n=p+t*seg-c;
+ if norm(n)<1e-12,return;end
+ n=n/norm(n);if min(n'*p,n'*goal)<=support(n,c,S.Q(:,:,i),D)+.6*D.ep,return;end
+end
+ok=true;
+end
+function o=defaults(o)
+% Old call sites use the old MATLAB guide unless new options are explicit.
+for name={'native','earlyIntervention','reselectOnDetection','previewPassage','corridorReturn','geometryLimited'}
+ if ~isfield(o,name{1}),o.(name{1})=false;end
+end
 end

@@ -27,7 +27,9 @@ assert(info.available,'CBFARPI:Mex','%s',info.message);
 clear CBF_ARPI_D1_MEX CBF_ARPI_HLC_COEFFICIENTS CBF_ARPI_STOP3D_MEX
 mex('-R2017b','-O',fullfile(here,'CBF_ARPI_D1_MEX.cpp'),'-outdir',stage);
 mex('-R2017b','-O',fullfile(here,'CBF_ARPI_STOP3D_MEX.cpp'),'-outdir',stage);
+CBF_ARPI_BUILD_NATIVE_KERNELS(here,stage);
 addpath(stage,'-begin');rehash;
+CBF_ARPI_NATIVE_PREFLIGHT(stage);
 assert(strcmpi(strrep(which('CBF_ARPI_D1_MEX'),'\','/'),strrep(fullfile(stage,['CBF_ARPI_D1_MEX.',mexext]),'\','/'))&& ...
  strcmpi(strrep(which('CBF_ARPI_HLC_COEFFICIENTS'),'\','/'),strrep(fn,'\','/')),'CBFARPI:D1Path','Build path shadow.');
 CBF_ARPI_D1_PREFLIGHT();
@@ -40,13 +42,15 @@ sourceSignature=CBF_ARPI_SOURCE_SIGNATURE(here);
 mexName=['CBF_ARPI_GATE_MEX.',mexext];
 mexHash=CBF_ARPI_FILE_HASH(fullfile(stage,mexName));
 coeffHash=CBF_ARPI_FILE_HASH(fn);
-matlabRelease=version('-release');mexExtension=mexext;schemaVersion=4;
+matlabRelease=version('-release');mexExtension=mexext;schemaVersion=5;
+inputName=['CBF_ARPI_INPUT_SELECTION_MEX.',mexext];guideName=['CBF_ARPI_TRAJECTORY_GUIDANCE_MEX.',mexext];
+inputHash=CBF_ARPI_FILE_HASH(fullfile(stage,inputName));guideHash=CBF_ARPI_FILE_HASH(fullfile(stage,guideName));
 save(fullfile(stage,'CBF_ARPI_GENERATED_MANIFEST.mat'),'sourceSignature','mexHash','coeffHash','d1Hash','stopHash', ...
- 'matlabRelease','mexExtension','schemaVersion','pythonCommand');
+ 'matlabRelease','mexExtension','schemaVersion','pythonCommand','inputHash','guideHash');
 % Publish manifest last. Init rejects an interrupted mixed publication.
-clear CBF_ARPI_GATE_MEX CBF_ARPI_HLC_COEFFICIENTS CBF_ARPI_D1_MEX CBF_ARPI_STOP3D_MEX
+clear CBF_ARPI_GATE_MEX CBF_ARPI_HLC_COEFFICIENTS CBF_ARPI_D1_MEX CBF_ARPI_STOP3D_MEX CBF_ARPI_INPUT_SELECTION_MEX CBF_ARPI_TRAJECTORY_GUIDANCE_MEX
 out=fullfile(here,'GENERATED');if ~isfolder(out),mkdir(out);end
-files={mexName,d1Name,stopName,'CBF_ARPI_HLC_COEFFICIENTS.m','CBF_ARPI_GENERATED_MANIFEST.mat'};
+files={mexName,d1Name,stopName,inputName,guideName,'CBF_ARPI_HLC_COEFFICIENTS.m','CBF_ARPI_GENERATED_MANIFEST.mat'};
 for k=1:numel(files)
  [ok,msg]=copyfile(fullfile(stage,files{k}),out,'f');
  assert(ok,'CBFARPI:Publish','%s',msg);
