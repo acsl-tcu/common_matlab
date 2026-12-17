@@ -3,6 +3,7 @@ function plot_targets(logger, filename, settings)
 % settings.target の各ターゲットをプロットして，必要なら保存する
 % 呼び出し元: plot_from_saved_result.m
 % target に cell配列を渡すと重ね書き: {"p","estimator.result.state.pL"}
+%   重ね書きの凡例: "result." より後ろのフィールド名 + (線の番号) + (属性)
 
 settings.phase = norm_phase(settings.phase);
 
@@ -21,8 +22,14 @@ for i = 1:numel(targets)
         % 例: tgt = {"p", "estimator.result.state.pL"}
         % 1つ目: 実線 '-', 2つ目: 破線 '--', 3つ目以降: ':' '-.'
         parts = string(tgt);
-        ylab = "Position [m]";
         tmp = settings.attribute;
+
+        % 縦軸ラベル (settings.overlay_ylabel があればそれを使う。なければ空)
+        if isfield(settings, 'overlay_ylabel')
+            ylab = settings.overlay_ylabel;
+        else
+            ylab = "";
+        end
 
         field_atts = cell(1, numel(parts));
         for pIdx = 1:numel(parts)
@@ -37,6 +44,7 @@ for i = 1:numel(targets)
         for pIdx = 1:numel(parts)
             chars = string(split(field_atts{pIdx}, ""));
             chars(chars == "") = [];
+            if isempty(chars), chars = ""; end          % 属性なしのフィールド対策
             for cIdx = 1:numel(chars)
                 D{end+1} = logger.data(1, parts(pIdx), chars(cIdx), "phase", settings.phase); %#ok<AGROW>
                 Dpart(end+1) = pIdx;        %#ok<AGROW>
@@ -57,19 +65,24 @@ for i = 1:numel(targets)
             data = D{k};
             ls = linestyles{min(Dpart(k), numel(linestyles))};
             t  = get_phase_time(logger, settings.phase, size(data,1));
+
+            % 凡例名: "result." より後ろ (なければ全体)。_ は LaTeX 用にエスケープ
+            fname = char(parts(Dpart(k)));
+            ridx  = strfind(fname, 'result.');
+            if ~isempty(ridx), fname = fname(ridx(1) + length('result.') : end); end
+            fname = strrep(fname, '_', '\_');
+            att_txt = "";
+            if strlength(Dchar(k)) > 0, att_txt = " (" + Dchar(k) + ")"; end   % 属性を選んだ場合は e/s/r を併記
+
             for axIdx = 1:size(data, 2)
                 cidx_total = cidx_total + 1;
                 plot(t, data(:,axIdx), 'Color', cols_all(cidx_total,:), ...
                     'LineStyle', ls, 'LineWidth', settings.linewidth)
-            end
-            plegend_part = set_legend("p", Dchar(k));
-            for axIdx = 1:size(data, 2)
-                if axIdx <= numel(plegend_part)
-                    lg = plegend_part{axIdx};
+                if size(data,2) == 1
+                    legend_entries{end+1} = string(fname) + att_txt; %#ok<AGROW>
                 else
-                    lg = string(axIdx);
+                    legend_entries{end+1} = string(fname) + "(" + axIdx + ")" + att_txt; %#ok<AGROW>
                 end
-                legend_entries{end+1} = lg + " (" + parts(Dpart(k)) + ")"; %#ok<AGROW>
             end
         end
         hold off
@@ -77,10 +90,12 @@ for i = 1:numel(targets)
 
         fig = gcf;
         ax = gca;
-        set(ax.YLabel, 'String', ylab, 'Interpreter','latex')
-        set(ax.XLabel, 'String', '$t$ [s]', 'Interpreter','latex')
+                set(ax.YLabel, 'String', ylab, 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.XLabel, 'String', '$t$ [s]', 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.XAxis, 'FontSize', settings.fontsize - 2)   % 目盛りの文字 (logger.plot と同じ)
+        set(ax.YAxis, 'FontSize', settings.fontsize - 2)
         legend(legend_entries, 'Interpreter','latex', 'FontSize', settings.legend_fontsize)
-
+        
         y_min = min(cellfun(@(d) min(d(:),[],'omitnan'), D));
         y_max = max(cellfun(@(d) max(d(:),[],'omitnan'), D));
         if isfinite(y_min) && isfinite(y_max)
@@ -364,6 +379,7 @@ end
 end
 
 function lgd = set_legend(target, chars)
+% 単一フィールド用の凡例 (重ね書きでは使わない)
 att_map = containers.Map({'e', 's', 'r', 'p'},...
     {'est.', 'sen.', 'ref.', 'true'});
 legend_num = numel(chars) * 3;

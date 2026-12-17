@@ -5,17 +5,12 @@
 %   plot_targets.m  : settings.target のプロット
 %   disp_analysis.m : 位置RMSE / θのRMSE / Bode / FFT (settings.run でON/OFF)
 % 最初は全てのセクションを実行する．
-% データの読み込みができたら，プロット・解析セクションだけ実行すれば手間が省ける．
-% プロットセクションのsettingsを変更して調整することでmainGUIの画面上とは違ういい感じのグラフが取れる
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% 50行付近のsettingsは色々見てください！！  %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% データの読み込みができたら，「プロット・解析」セクションだけ実行すれば手間が省ける．
+% settingsを変更して調整することで，mainGUIの画面上とは違ういい感じのグラフが取れる
 % 分からないことや追加したい機能などあったらSlackで聞いてください
-% 凡例に関しては，書き方・位置を要検討
 
 %% 初期化&パスの設定
 clear all
-cf = pwd;
 
 if contains(mfilename('fullpath'), "mainGUI")
     cd(fileparts(mfilename('fullpath')));
@@ -33,14 +28,14 @@ userpath('clear');
 fprintf('MATファイルを選択してください:')
 [filename, pathname] = uigetfile('*.mat', 'MATファイルを選択してください');
 fprintf(filename);
-fullpath = fullfile(pathname, filename);
-logger = LOGGER(fullpath);
+logger = LOGGER(fullfile(pathname, filename));
 
 %% プロット・解析
 clearvars -except logger filename
+
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% settings %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-%%%%%%%%%%%%%%%%%%%%%%% 実行する処理 (1:実行, 0:しない) %%%%%%%%%%%%%%%%%%%%%%%
+%----------------------- 実行する処理 (1:実行, 0:しない) -----------------------
 settings.run.plot       = 1;   % settings.target のプロット (plot_targets.m)
 settings.run.rmse_pos   = 1;   % 位置RMSE (pL推定 - p参照)
 settings.run.rmse_theat = 1;   % 紐角度 theatx/theaty の0基準RMSE
@@ -48,69 +43,46 @@ settings.run.bode       = 0;   % Bode線図・コヒーレンス
 settings.run.fft        = 0;   % FFT (phase指定)
 settings.run.fft_time   = 0;   % FFT (時間区間指定)
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% プロットの設定 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-settings.fsave = 0;
+%----------------------------- プロットする対象 ------------------------------
+% p: position    q: angle    v: velocity    w: angular velocity
+% input: controller input    inner_input1:4: transmitter input
+% p1-p2: x-y 2D plot    p1-p2-p3: x-y-z 3D plot
+% {"A","B"}: 重ね書き (1つ目 実線, 2つ目 破線, 3つ目以降 点線・一点鎖線)
+% settings.target = {"p", "q", "input",{"estimator.result.state.pL", "p"},{"controller.result.input_hinf2:3", "controller.result.input_lqr2:3"},"estimator.result.state.mL","controller.result.theatx","controller.result.theaty","v"};
+% 例:
+settings.target = {"p", "v", "q", "w", "input", "input2:4", "p1-p2","estimator.result.state.mL"};
+% settings.target = {"p", "input", "inner_input", "p1-p2", "estimator.result.state.pL", "estimator.result.state.mL"};  % 質量推定用 exp
+% settings.target = {"controller.result.norm", "controller.result.normF", "controller.result.cond", "controller.result.rcond", "controller.result.sigmin"};
 
-% [Recomendation] Initially, you should check the figure with fsave = 0, then chose save style.
-% [推奨] 最初はfsave = 0でfigureを確認し，その後 保存形式を選択
-% 0:no save
-% 1:save as ".fig"
-% 2:save as ".png"
-% 3:save as ".jpg"
-% 4:save as ".pdf"
-% 5:save as ".eps"
-
-settings.ftitle = 0;   % default=1 -> グラフタイトルあり
-settings.fcolor = 0;   % default=1 -> フェーズごとの背景色あり
-
-%%%%%%%%%%%%%%%%%%%%%%%% chose target %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-% settings.target = ["p", "v", "q", "w", "input", "input2:4", "p1-p2"];
-% settings.target = ["p",  "input", "estimator.result.state.pL",{{"p", "r"},{"estimator.result.state.pL", "e"}}, "p1-p2"];
-settings.target = {"p","q", "input", {"estimator.result.state.pL","p"},{"controller.result.input_hinf","controller.result.input_lqr"} "estimator.result.state.mL","controller.result.theatx","controller.result.theaty","v"};
-% settings.target = ["estimator.result.state.mL"];
-% settings.target = {"p","q","p1-p2", "input"};
-% settings.target = { "p", "estimator.result.state.pL"};
-% settings.target = ["p","q", "input"];
-% settings.target = ["p", "input", "inner_input", "p1-p2","estimator.result.state.pL","estimator.result.state.mL"]; %質量推定用 exp
-% settings.target = ["p", "v", "q", "w","input", "p1-p2", "p1-p2-p3"];
-% settings.target = ["p1-p2",];
-% settings.target = "controller.result.xd";
-% settings.target = ["input", "input2:4"];
-% settings.target = ["p"];
-% settings.target = ["controller.result.norm","controller.result.normF","controller.result.cond","controller.result.rcond","controller.result.sigmin"];
-% プロットしたいグラフの情報                                        %
-% p: position    q: angle    v: velocity    w: angular velocity     %
-% input: controller input    inner_input1:4: transmitter input      %
-% p1-p2: x-y 2D plot    p1-p2-p3: x-y-z 3D plot                     %
-% {"p","estimator.result.state.pL"}: 重ね書き (1つ目 実線, 2つ目 破線) %
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-% settings.phase = "tfl";
-settings.phase = "f";          % プロット用のphase。"" なら全区間
-settings.fontsize = 18;        % default=11 オススメ=18　
-% settings.fontsize = 22;      % 報告書向け
-% settings.fontsize = 24;      % スライド向け
-settings.legend_fontsize = settings.fontsize - 4;   % 凡例のフォントサイズ（ここを変えれば全プロットに反映）
-% settings.legend_fontsize = 8;
-settings.legend_ncol_th = 4;   % 凡例の項目数がこの値より多いとき(>)2列にする (4は含まない)
-settings.linewidth = 1.5;      % default=0.5 オススメ=1.5
+settings.phase    = "tf";    % プロット用のphase ("tfl", "tf", "f" など。"" なら全区間)
 settings.agent_id = 1;
-settings.savefolder = 'plot\fig';  % default
-% settings.savefolder = "\\192.168.100.209\ws2025\Work2025\YosukeKOSEKI\Drone results(Exp_data)\2025.10.21_DNNMEC triangle and saddle\6_fig\png";
-settings.savename = '2_HLonly_triangle';
+settings.fcolor   = 0;      % 1: フェーズごとの背景色あり
+settings.ftitle   = 0;      % 1: グラフタイトルあり
+settings.overlay_ylabel = "";   % 重ね書きの縦軸ラベル (例: "Position [m]")
 
-%======================= 解析の設定===================================
-% ----- 共通の phase と時間区間 (すべての解析で使う) -----
+%----------------------------- 見た目 (文字・線) ------------------------------
+settings.fontsize        = 18;                        % default=11, オススメ=18, 報告書=22, スライド=24
+settings.legend_fontsize = settings.fontsize - 4;     % 凡例の文字サイズ (全プロットに反映)
+settings.legend_ncol_th  = 4;                         % 凡例の項目数がこの値より多いとき 2列にする
+settings.linewidth       = 1.5;                       % default=0.5, オススメ=1.5
+
+%------------------------------------ 保存 ------------------------------------
+% [推奨] 最初は fsave = 0 で図を確認し，その後に保存形式を選ぶ
+% 0:保存しない  1:.fig  2:.png  3:.jpg  4:.pdf  5:.eps
+settings.fsave      = 0;
+settings.savefolder = 'plot\fig';
+% settings.savefolder = "\\192.168.100.209\ws2025\Work2025\YosukeKOSEKI\Drone results(Exp_data)\2025.10.21_DNNMEC triangle and saddle\6_fig\png";
+settings.savename   = '2_HLonly_triangle';
+
+%------------------------------------ 解析 ------------------------------------
+% 共通の phase と時間区間 (すべての解析で使う)
 settings.analysis_phase  = "f";   % "tf", "tfl", "f" など。"" なら全区間
 settings.analysis_trange = [];    % 時間区間 [開始 終了][s]。空なら phase 区間すべて (例: [0 18])
 
-% ----- 個別の設定 -----
-settings.theat_unit   = "deg";    % ログの theatx/theaty の単位: "rad" or "deg" (RMSEは常にdegで表示)
-
-settings.bode_method  = 1;        % 1=tfestimate, 2=etfe, 3=spa, 4=cpsd/pwelch, 5=ssest, 6=tfest
-
-% FFT の対象: {フィールド名, 属性} のペア。属性なしは ""
-settings.fft_items = {["estimator.result.state.pL","e"], ["input",""]};
+% 個別の設定
+settings.theat_unit  = "deg";     % ログの theatx/theaty の単位: "rad" or "deg" (RMSEは常にdegで表示)
+settings.bode_method = 1;         % 1=tfestimate, 2=etfe, 3=spa, 4=cpsd/pwelch, 5=ssest, 6=tfest
+settings.fft_items   = {["estimator.result.state.pL", "e"], ["input", ""]};   % FFTの対象 {フィールド名, 属性}。属性なしは ""
 
 % estimator, sensor, reference, (plant) どの値を表示するかは
 % 途中のキーボード入力で決定します．
@@ -122,7 +94,7 @@ else
     settings.attribute = ["e", "s", "r", "p"];
 end
 
-% 実行
+%% 実行
 if settings.run.plot
     plot_targets(logger, filename, settings);
 end
