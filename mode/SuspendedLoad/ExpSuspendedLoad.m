@@ -43,7 +43,9 @@ function y = motive_output(obj,data)
     p = data.rigid(obj.rigid_id(1)).p;
     pT = data.rigid(obj.rigid_id(2)).p - p;
     pT = pT/norm(pT);
-    y = [p;Quat2Eul(data.rigid(obj.rigid_id(1)).q);data.rigid(obj.rigid_id(2)).p;pT];
+    % 姿勢は MOTIVE の定常偏差補正 (bias.q) を掛けた値を使う。data.rigid(..).q は補正前の生値。
+    % 補正値は目標が一定のホバリングを2秒以上続けた時に決まる ("Judge stable in MOTIVE class." と表示)
+    y = [p;Quat2Eul(obj.result.state(1).q);data.rigid(obj.rigid_id(2)).p;pT];
 end
 agent.sensor.set_function_class("sload", SUSPENDED_LOAD_SENSOR_ADJUST(agent,"td",10));     
 
