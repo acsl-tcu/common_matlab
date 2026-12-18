@@ -134,6 +134,7 @@ classdef SUSPENDED_LOAD_REF_ADJUST < handle
             end
             % [xd(1:3),nxy]
             xd(1:3) = nxy;
+            xd = [xd; zeros(28 - numel(xd), 1)]; % フェーズで長さが変わるとログの連結に失敗するので6階微分までの28次元に揃える
             base_result.state.xd = xd;
             base_result.state.p = xd(1:3);
 
