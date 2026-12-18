@@ -47,7 +47,7 @@ function y = motive_output(obj,data)
     % 補正値は目標が一定のホバリングを2秒以上続けた時に決まる ("Judge stable in MOTIVE class." と表示)
     y = [p;Quat2Eul(obj.result.state(1).q);data.rigid(obj.rigid_id(2)).p;pT];
 end
-agent.sensor.set_function_class("sload", SUSPENDED_LOAD_SENSOR_ADJUST(agent,"td",10));     
+agent.sensor.set_function_class("sload", SUSPENDED_LOAD_SENSOR_ADJUST(agent,"td",2)); % 離陸後に荷物位置を真下の仮定から実測へ移す時間
 
 agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF_SuspendedLoad(agent, dt, ...
     MODEL_CLASS(agent, Model_Suspended_Load(dt, initial_state, 1, agent, "Load_mL_HL")),...

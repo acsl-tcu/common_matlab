@@ -67,6 +67,14 @@ classdef SUSPENDED_LOAD_SENSOR_ADJUST < handle
                     obj.isGround = 1;
                     pL = p_under;
                 end
+            elseif cha == 'f'
+                % 真下から真値へ戻している途中でflightに入っても段差を作らず，残りを続ける
+                if obj.isGround || isempty(obj.takeoff_t0)
+                    obj.isGround = 0;
+                    obj.takeoff_t0 = time.t;
+                end
+                k = min((time.t - obj.takeoff_t0) / obj.td, 1);
+                pL = p_under + k * (pL_raw - p_under);
             elseif cha == 'l'
                 % 着陸フェーズ：高度が十分下がったら真下へ戻す
                 if isempty(obj.cableL_L0)
