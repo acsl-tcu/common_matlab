@@ -45,6 +45,7 @@ methods
             wh = obj.self.estimator.result.state.w; % estimated state
             obj.self.estimator.(obj.self.estimator.name(1)).model.do(varargin{:}); % one step prediction using current input
             whn = obj.self.estimator.(obj.self.estimator.name(1)).model.state.w; % predicted state
+            whn = wh + (whn - wh) * (varargin{1}.set_dt / varargin{1}.dt); % 予測は実測周期なので，周期が延びてもスティック量が増えないよう設定周期に換算
             obj.self.estimator.(obj.self.estimator.name(1)).model.state.set_state(obj.self.estimator.result.state.get); % restore estimator.model
             % if cha == 'f'
                 gain = obj.param.gain;
