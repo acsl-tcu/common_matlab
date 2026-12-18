@@ -32,9 +32,9 @@ agent.parameter.set("cableL", 0.97); %1.037 0.992,0.647,p0.613,0.460,0.956 長�
 % agent.parameter.set("cableL",1.047);%0.992,0.647,p0.613,0.460,0.956
 agent.parameter.set("loadmass", 0.01); %0.0968); %0.968 %0.14棒入り
 % agent.parameter.set("loadmass",0.6);%0.0968);%0.968 フィラトケース0.239
-agent.parameter.set("jx", 0.06); %0.0968); %0.968
-agent.parameter.set("jy", 0.06); %0.0968); %0.968
-agent.parameter.set("jz", 0.09); %0.0968); %0.968
+agent.parameter.set("jx", 0.005); % 0.06だとトルク制限±1で角加速度が約17rad/s^2に頭打ちになる
+agent.parameter.set("jy", 0.005); % 以前は0.06
+agent.parameter.set("jz", 0.009); % 以前は0.09
 
 agent.plant = DRONE_EXP_MODEL(agent, Model_Drone_Exp(dt, initial_state, "serial", "COM3")); %有線プロポ
 agent.sensor.set_function_class("motive", MOTIVE(agent, motive, dt,"output_func",@motive_output,"rigid_id",[1,2],"state_list",{["p","q"],"p"}));

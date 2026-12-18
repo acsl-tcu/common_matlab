@@ -39,10 +39,18 @@ function Controller = Controller_HL_Suspended_Load(dt,agent)
         % %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
         % 2026/04/15 Yamato 田中チューニング %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-        Controller.F1 = lqrd([0 1;0 0],[0;1],diag([100,1]),1,dt);             %位置z、速度z
-        Controller.F2 = lqrd(A6,B6,diag([1500,1000,500,100,1,0.1]),0.001,dt);%より制御周期速くなると0.008とかが良くなると思う．
-        Controller.F3 = lqrd(A6,B6,diag([1500,1000,500,100,1,0.1]),0.001,dt);
-        Controller.F4 = lqrd([0 1;0 0],[0;1],diag([10,1]),1,dt);
+        % Controller.F1 = lqrd([0 1;0 0],[0;1],diag([100,1]),1,dt);             %位置z、速度z
+        % Controller.F2 = lqrd(A6,B6,diag([1500,1000,500,100,1,0.1]),0.001,dt);%より制御周期速くなると0.008とかが良くなると思う．
+        % Controller.F3 = lqrd(A6,B6,diag([1500,1000,500,100,1,0.1]),0.001,dt);
+        % Controller.F4 = lqrd([0 1;0 0],[0;1],diag([10,1]),1,dt);
+        % project_drone2 で円旋回に使っているゲイン (config/controller/hlc_sl_rc.yaml) %%%%%%%%
+        % lqrd ではなく，離散化した系に対する dlqr で求める
+        sys2 = c2d(ss(A2,B2,eye(2),0),dt);
+        sys6 = c2d(ss(A6,B6,eye(6),0),dt);
+        Controller.F1 = dlqr(sys2.A,sys2.B,diag([100,10]),1);                      % 位置z、速度z
+        Controller.F2 = dlqr(sys6.A,sys6.B,diag([17000,1700,500,100,20,1]),0.001); % x方向
+        Controller.F3 = Controller.F2;                                             % y方向
+        Controller.F4 = dlqr(sys2.A,sys2.B,diag([100,10]),0.1);                    % yaw
         %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
  %        %↓ゲイン調整・確認用
