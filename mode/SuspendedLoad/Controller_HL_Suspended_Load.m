@@ -51,6 +51,7 @@ function Controller = Controller_HL_Suspended_Load(dt,agent)
         Controller.F2 = dlqr(sys6.A,sys6.B,diag([17000,1700,500,100,20,1]),0.001); % x方向
         Controller.F3 = Controller.F2;                                             % y方向
         Controller.F4 = dlqr(sys2.A,sys2.B,diag([100,10]),0.1);                    % yaw
+        Controller.Ki_xy = 0.1; % 荷物xy位置の積分ゲイン [1/s]．0で無効
         %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
  %        %↓ゲイン調整・確認用

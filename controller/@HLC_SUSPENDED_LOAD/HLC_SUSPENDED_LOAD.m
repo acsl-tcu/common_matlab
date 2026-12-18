@@ -4,6 +4,7 @@ properties
     self
     result
     param
+    xy_int = [0; 0] % 荷物xy位置の積分補正量 [m] (param.Ki_xy を設定した時だけ使う)
 end
 
 methods
@@ -45,12 +46,12 @@ methods
         % yawサブシステムの入力を設計するときにyaw角を打ち消して定義域修正した誤差を反映
         yaw = wrapToPi(model.state.q(3)); % 機体yaw角[-pi,pi]にする特にyaw
         yawd = xd(4); % 目標yaw角
-        yawUnit = [cos(yaw); sin(yaw); 0]; % yawの方向ベクトル
-        yawdUnit = [cos(yawd); sin(yawd); 0]; % yawdの方向ベクトル
-        deltaYaw = sign(cross(yawdUnit, yawUnit)) * acos(yawdUnit' * yawUnit); % 目標角度からみた機体角度との誤差
-        xd(4) = -deltaYaw(3) + yaw; % yaw打ち消しと誤差をyawの目標角に入れる．
+        xd(4) = -wrapToPi(yaw - yawd) + yaw; % yaw打ち消しと誤差をyawの目標角に入れる．
         %目標値の格納
         xd = [xd; zeros(28 - size(xd, 1), 1)]; % 足りない分は0で埋める．
+
+        % 荷物xy位置の積分：姿勢や剛体原点のオフセットによる中心ずれを打ち消す
+        xd(1:2) = xd(1:2) + obj.integrate_xy(xd(1:2) - pL(1:2), varargin{:});
 
         % 階層型線形化による入力計算
         % 仮想入力のゲイン
@@ -81,6 +82,22 @@ methods
         obj.result.x = x;
         result = obj.result;
 
+    end
+
+    function xy_int = integrate_xy(obj, e, varargin)
+        % flight中だけ積分し，landing中は保持，それ以外は0に戻す
+        if isfield(obj.param, "Ki_xy") && obj.param.Ki_xy > 0
+            cha = varargin{2};
+            if cha == 'f'
+                e = max(-0.3, min(0.3, e)); % 1ステップで積分する誤差の上限 [m]
+                dt = min(varargin{1}.dt, 2 * obj.param.dt);
+                obj.xy_int = max(-0.5, min(0.5, obj.xy_int + obj.param.Ki_xy * e * dt));
+            elseif cha ~= 'l'
+                obj.xy_int = [0; 0];
+            end
+        end
+        xy_int = obj.xy_int;
+        obj.result.xy_int = xy_int;
     end
 
     function show(obj)
