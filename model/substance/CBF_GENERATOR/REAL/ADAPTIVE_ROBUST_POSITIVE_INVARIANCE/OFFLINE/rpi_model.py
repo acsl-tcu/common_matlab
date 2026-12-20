@@ -107,7 +107,7 @@ def design(cfg, template, out):
     E=np.asarray(cfg['localErrorComponentBounds'],float);DU=np.asarray(cfg['DU'],float);lo=np.asarray(cfg['lo'],float);hi=np.asarray(cfg['hi'],float)
     Amax=float(cfg['Amax']);AZ=float(cfg['AZ']);Jmax=float(cfg['Jmax']);
     assert J.shape==(3,) and E.shape==(16,) and DU.shape==lo.shape==hi.shape==(4,) and iv.shape==(2,)
-    assert np.all(np.isfinite(np.r_[m,J,g,L,H,iv,E,DU,lo,hi,Amax,AZ,Jmax])) and min(m,g,L,H,*J,iv[0])>0 and width>=0 and np.all(E>=0) and np.all(DU>=0) and np.all(lo<hi) and 0<=AZ<g and Amax>=AZ and Jmax>0
+    assert np.all(np.isfinite(np.r_[m,J,g,L,H,iv,E,DU,lo,hi,Amax,AZ,Jmax])) and min(m,g,L,H,*J)>0 and iv[0]>=0 and width>=0 and np.all(E>=0) and np.all(DU>=0) and np.all(lo<hi) and 0<=AZ<g and Amax>=AZ and Jmax>0
     A,B,F,G,Q,Ls,tail=linear_model(m,J,g,L,center,H);Qabs=np.sum(abs(Q),axis=2)
     qweights=np.asarray(cfg.get('lqrQ',[4,4,4,1,1,1,1,1,1,.2,.2,.2,4,4,1,1]),float);rweights=np.asarray(cfg.get('lqrR',[.1,.01,.01,.01]),float)
     P=solve_discrete_are(F,G,np.diag(qweights),np.diag(rweights));K=-np.linalg.solve(np.diag(rweights)+G.T@P@G,G.T@P@F)

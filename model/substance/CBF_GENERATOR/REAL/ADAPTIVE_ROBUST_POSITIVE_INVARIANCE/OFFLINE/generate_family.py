@@ -19,7 +19,7 @@ def save_struct(path,key,items):
             v[k][0,i]=x.reshape(-1,1) if x.ndim==1 else x
     savemat(path,{key:v,'deployable':False},do_compression=True)
 
-def run(cfg,out,eps=.018,rate=.004,sample=None,mass_range=None,cover_range=None):
+def run(cfg,out,eps=.018,rate=.004,sample=None,mass_range=None,cover_range=None,local_cover_range=None):
     out.mkdir(parents=True,exist_ok=True)
     J=np.array(cfg['J']);m,g,H,L=map(float,[cfg['m'],cfg['g'],cfg['H'],cfg['L']]);top=float(cfg['hi'][0])/g-m
     if not (J.shape==(3,) and np.all(J>0) and min(m,g,H,L,top,eps)>0 and rate>=0):raise ValueError('requires positive diagonal principal inertia, positive mass capacity, and declared error bounds')
@@ -32,11 +32,12 @@ def run(cfg,out,eps=.018,rate=.004,sample=None,mass_range=None,cover_range=None)
     if mass_range is not None:
         a,b=map(float,mass_range)
         if not 0<=a<b<=top: raise ValueError('mass design range outside physical domain')
-        selected=[k for k in selected if centers[k]+half>=a and centers[k]-half<=b]
+        pad=half if local_cover_range is not None else 0.
+        selected=[k for k in selected if centers[k]+half>=a-pad and centers[k]-half<=b+pad]
         if len(selected)<2: raise ValueError('need at least two grid cells')
     cells=[];joint=[];records=[];cell_grid=[]
     for idx in selected:
-        mid=centers[idx];iv=[max(1e-8,mid-half),min(top,mid+half)]
+        mid=centers[idx];iv=[max(0.,mid-half),min(top,mid+half)]
         for scale in [1,.75,.5,.375,.25,.125]:
             c=copy.deepcopy(cfg);c['massInterval']=iv;c['massErrorBound']=eps
             for k in ['Amax','AZ','Jmax']:c[k]=cfg[k]*scale
@@ -58,6 +59,22 @@ def run(cfg,out,eps=.018,rate=.004,sample=None,mass_range=None,cover_range=None)
                 s=joint_tube.build(ids,scale,candidates=cells,rate=rate);c=s.pop('certificate',None);records.append(dict(kind='joint',**s));print('JOINT',ids,scale,s['status'],flush=True)
                 if c is not None:joint.append(c);break
             except Exception as ex:records.append(dict(kind='joint',ids=ids,scale=scale,status='rejected',reason=str(ex)))
+    # Local auxiliary tubes: all contiguous triples that can overlap the
+    # declared range. No trajectory or obstacle data, no claim of switching.
+    if local_cover_range is not None:
+        a,b=map(float,local_cover_range)
+        if not 0<=a<b<=top: raise ValueError('declared mass range outside physical domain')
+        for i in range(len(cells)-2):
+            if cell_grid[i+2]-cell_grid[i]!=2:continue
+            if cells[i]['interval'][0]>b or cells[i+2]['interval'][1]<a:continue
+            ids=list(range(i+1,i+4))
+            for scale in [1,.75,.5,.25]:
+                try:
+                    s=joint_tube.build(ids,scale,candidates=cells,rate=rate)
+                    cert=s.pop('certificate',None);records.append(dict(kind='joint_local_aux',**s))
+                    print('JOINT LOCAL AUX',ids,scale,s['status'],flush=True)
+                    if cert is not None:joint.append(cert);break
+                except Exception as ex:records.append(dict(kind='joint_local_aux',ids=ids,scale=scale,status='rejected',reason=str(ex)))
     # For a declared physical mass range, a single common tube must cover
     # that complete range. Try larger contiguous groups only if necessary.
     # No switch between separately certified tubes is assumed.
@@ -87,9 +104,9 @@ def run(cfg,out,eps=.018,rate=.004,sample=None,mass_range=None,cover_range=None)
         if not found:
             print('NO COMMON TUBE COVERS THE DECLARED PHYSICAL MASS RANGE',flush=True)
     save_struct(out/'JOINT.mat','joint',joint)
-    report=dict(physicalPrior=[0,top],robustHoverUpper=(cfg['hi'][0]-2*cfg['DU'][0])/g-m,configuration=cfg,compensationError=eps,massRate=rate,plannedGrid=centers.tolist(),sampleOnly=sample is not None,requestedMassRange=mass_range,declaredCoverRange=cover_range,selectedGrid=selected,cellGrid=cell_grid,records=records,cellCount=len(cells),jointCount=len(joint),allTransitionsCertified=False,readyForLive=False)
+    report=dict(physicalPrior=[0,top],robustHoverUpper=(cfg['hi'][0]-2*cfg['DU'][0])/g-m,configuration=cfg,compensationError=eps,massRate=rate,plannedGrid=centers.tolist(),sampleOnly=sample is not None,requestedMassRange=mass_range,declaredCoverRange=cover_range,declaredLocalCoverRange=local_cover_range,selectedGrid=selected,cellGrid=cell_grid,records=records,cellCount=len(cells),jointCount=len(joint),allTransitionsCertified=False,readyForLive=False)
     (out/'GENERATION_REPORT.json').write_text(json.dumps(report,indent=2,allow_nan=False))
     return report
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--config',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--eps',type=float,default=.018);p.add_argument('--rate',type=float,default=.004);p.add_argument('--sample',type=int,nargs='+');p.add_argument('--mass-range',type=float,nargs=2);p.add_argument('--cover-range',type=float,nargs=2);a=p.parse_args();run(json.loads(a.config.read_text()),a.out,a.eps,a.rate,a.sample,a.mass_range,a.cover_range)
+    p=argparse.ArgumentParser();p.add_argument('--config',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--eps',type=float,default=.018);p.add_argument('--rate',type=float,default=.004);p.add_argument('--sample',type=int,nargs='+');p.add_argument('--mass-range',type=float,nargs=2);p.add_argument('--cover-range',type=float,nargs=2);p.add_argument('--local-cover-range',type=float,nargs=2);a=p.parse_args();run(json.loads(a.config.read_text()),a.out,a.eps,a.rate,a.sample,a.mass_range,a.cover_range,a.local_cover_range)

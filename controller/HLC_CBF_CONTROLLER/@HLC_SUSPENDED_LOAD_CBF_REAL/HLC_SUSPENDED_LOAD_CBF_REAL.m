@@ -66,6 +66,14 @@ methods
         end
         P = [obj.self.parameter.get(["mass", "jx", "jy", "jz", "gravity", "loadmass", "cableL"]), 0, 0];
 
+        % Mode 9 SIM direct mass: same sampled mass for HLC and D1 objective.
+        % Do not modify the estimator or shared parameters.
+        if obj.cbfConfig.cbfId==9&&isfield(obj.cbfConfig.arpi,'massSource')&& ...
+                strcmp(obj.cbfConfig.arpi.massSource,'SIM_TRUTH')
+            qp=double(obj.self.plant.param(:));
+            assert(numel(qp)==21&&isfinite(qp(20))&&qp(20)>=0,'CBFARPI:DirectMass','Invalid SIM mass.');
+            P(6)=qp(20);
+        end
         x = [model.state.getq('compact'); model.state.w; pL; model.state.vL; pT; model.state.wL]; % [q, w ,pL, vL, pT, wL]に並べ替え
         % [model.state.p, x(8:10), xd(1:3), x(8:10) - xd(1:3)]
         % yaw角の定義域の問題を回避,h4 = yaw - yawd(誤差)だがyawd = -(誤差)+yawの値を入れる．x,y,yawの仮想入力はVs_SuspendedLoadはクオータニオンで計算するため

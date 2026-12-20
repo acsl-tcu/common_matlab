@@ -11,7 +11,7 @@ stage=tempname(cacheRoot);mkdir(stage);cleanup=onCleanup(@()cleanupStage(stage))
 activeDesign=design;design.sensorRadius=1;
 identity=struct('schemaVersion',manifest.schemaVersion,'design',design,'settings',settings, ...
  'sourceSignature',{manifest.sourceSignature},'mexHash',manifest.mexHash,'coeffHash',manifest.coeffHash,'d1Hash',manifest.d1Hash,'stopHash',manifest.stopHash, ...
- 'inputHash',manifest.inputHash,'guideHash',manifest.guideHash, ...
+ 'inputHash',manifest.inputHash,'guideHash',manifest.guideHash,'runtimeHash',manifest.runtimeHash, ...
  'matlabRelease',manifest.matlabRelease,'mexExtension',manifest.mexExtension);
 keyFile=fullfile(stage,'identity.json');writeText(keyFile,jsonencode(identity));
 key=CBF_ARPI_FILE_HASH(keyFile);
@@ -42,7 +42,11 @@ if ~isempty(settings.massGridRange)
  cmd=[cmd sprintf(' --mass-range %.17g %.17g',settings.massGridRange)];
 end
 if ~isempty(settings.massOperatingRange)
- cmd=[cmd sprintf(' --cover-range %.17g %.17g',settings.massOperatingRange)];
+ if isfield(settings,'localTransfer')&&settings.localTransfer
+  cmd=[cmd sprintf(' --local-cover-range %.17g %.17g',settings.massOperatingRange)];
+ else
+  cmd=[cmd sprintf(' --cover-range %.17g %.17g',settings.massOperatingRange)];
+ end
 end
 [code,log]=system(cmd,'-echo');
 writeText(fullfile(cacheRoot,['LOG_',key,'.txt']),log);
@@ -81,12 +85,19 @@ function q=bindSensor(q,design)
 % observer contracts, and MEX inputs are identical.
 assert(isfinite(design.sensorRadius)&&design.sensorRadius>0,'CBFARPI:Sensor','Invalid sensor radius.');
 ready={};minimum=Inf;massCompatible=0;P=q.settings.massOperatingRange;
+local=isfield(q.settings,'localTransfer')&&q.settings.localTransfer;
 for k=1:numel(q.banks)
  B=bindOne(q.banks{k},design);
  if ~isempty(P)
   % Entire declared range must fit the common tube. The numerical
   % certificate already bounds dynamics for all its cells.
-  if P(1)<B.band(1)||P(2)>B.band(2),continue;end
+  if local
+   B.localTransfer=true;
+   try,B.band=CBF_ARPI_LOCAL_BAND(B,P);catch ME
+    warning('CBFARPI:LocalBand','Group %d excluded: %s',B.group,ME.message);continue;
+   end
+   if B.band(2)<P(1)||B.band(1)>P(2),continue;end
+  elseif P(1)<B.band(1)||P(2)>B.band(2),continue;end
   B.physical=P(:);
   for j=1:numel(B.Q),B.Q{j}.physical=P(:);end
  end
@@ -97,9 +108,20 @@ for k=1:numel(q.banks)
  if isfinite(margin)&&margin>=0,ready{end+1}=B;end %#ok<AGROW>
 end
 assert(massCompatible>0,'CBFARPI:MassDomain', ...
- 'No audited common tube covers the entire declared physical payload range.');
+ 'No audited tube is compatible with the declared physical payload range.');
 assert(~isempty(ready),'CBFARPI:SensorAdmission', ...
  'Sensor radius %.6g m is below all stationary certified covers (minimum %.6g m).',design.sensorRadius,minimum);
+if local
+ % Necessary mass-only coverage, not a state/geometry/transition proof.
+ bands=cell2mat(cellfun(@(b)b.band(:).',ready,'UniformOutput',false).');
+ bands=sortrows(bands,1);edge=P(1);
+ for j=1:size(bands,1)
+  if bands(j,2)<edge,continue;end
+  if bands(j,1)>edge,break;end
+  edge=max(edge,bands(j,2));if edge>=P(2),break;end
+ end
+ assert(edge>=P(2),'CBFARPI:LocalCoverage','Audited local bands do not cover declared mass range. Covered up to %.9g kg.',edge);
+end
 q.banks=ready;q.design=design;
 end
 function B=bindOne(B,design)

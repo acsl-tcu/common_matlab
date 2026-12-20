@@ -14,6 +14,11 @@ for j=1:numel(B.C)
  p={g.L',g.U',g.b(:),c.A',c.B',Q,hbase,c.h(:),c.tail,c.ct(:),c.DU(:),c.lo(:),c.hi(:)};
  assert(all(cellfun(@(x) isa(x,'double')&&isreal(x)&&~issparse(x)&&all(isfinite(x(:))),p)));
  assert(all(g.b>=0)&&c.tail>=0&&all(c.DU>=0)&&all(c.ct>=c.DU)&&all(c.hi>c.lo));
+ assert(all(isfinite(G(:)))&&all(G(:)>=0));
+ % Exercise endpoint MEX against the original full endpoint rows on a
+ % disposable zero state, without assuming a flight route.
+ [ok,ed]=CBF_ARPI_RUNTIME_KERNEL_MEX(5,p{1:3},G,gs,zeros(16,1),zeros(4,1));
+ if ok==1,assert(ed(1)<=1-max(g.b)+1e-12&&sum(ed(2:3))==n,'CBFARPI:EndpointPreflight','Invalid endpoint bound.');end
  packed{j}=struct('args',{p},'groups',G,'gs',gs);
  % Warm scratch capacity for EVERY mass cell before flight, not on the
  % first mass-cell switch. This is a disposable numerical test only.

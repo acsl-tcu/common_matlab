@@ -1,4 +1,4 @@
-function [u,next,report]=CBF_ARPI_ADAPTIVE_FLIGHT_STEP(S,B,xh,raw,previous,Ybase,O,mode,P,guidance)
+function [u,next,report]=CBF_ARPI_ADAPTIVE_FLIGHT_STEP(S,B,xh,raw,previous,Ybase,O,mode,P,guidance,family,bankIndex,directMass)
 % Conditional single-common-tube safety filter. No search across tubes here.
 % Inputs: xh=[q(4);body rate(3);load p(3);load v(3);cable down(3);cable rate(3)].
 % O: complete static detections with stable IDs, exact sensorCenter. Ybase:
@@ -6,14 +6,32 @@ function [u,next,report]=CBF_ARPI_ADAPTIVE_FLIGHT_STEP(S,B,xh,raw,previous,Ybase
 % Never use a rejected command. Caller commits ONLY after applying u under ZOH.
 u=nan(4,1);next=S;report=struct('ok',false,'status','contract','kind',0,'cell',S.cell,'expiry',S.expiry,'mass',S.I,'margin',NaN,'direct',false,'planReplaced',false,'observerUpdate',false,'inputDiag',[],'proposed',nan(4,1));
 if nargin<10,guidance=[];end
+if nargin<11,family=[];bankIndex=0;end
+if nargin<13,directMass=[];end
+report.renewalMs=0;report.renewalTarget=0;report.renewalRepair=false;report.renewalMargin=NaN;
 stage=tic;report.stageMs=nan(1,4);report.guideRow=0;report.geometryActive=false;report.nominalObstacleLimited=false;report.referenceMargin=NaN;report.sensorNeedOld=NaN;report.sensorNeedNext=NaN;
 xh=xh(:);raw=raw(:);previous=previous(:);Ybase=Ybase(:);ids=O.ids(:);c=O.c;Q=O.Q;
 if numel(xh)~=19||numel(raw)~=4||numel(previous)~=4||numel(Ybase)~=28||any(~isfinite([xh;Ybase;ids;c(:);Q(:);O.sensorCenter(:)]))||numel(O.sensorCenter)~=3||numel(unique(ids))~=numel(ids)||any(ids<=0)||any(ids~=floor(ids))||size(c,1)~=3||size(c,2)~=numel(ids)||size(Q,1)~=3||size(Q,2)~=3||size(Q,3)~=numel(ids)||abs(norm(xh(1:4))-1)>1e-9||abs(norm(xh(14:16))-1)>1e-9,return;end
 if ~S.certified&&S.tick~=0,report.status='missing_commit';return;end
 % Use measured velocity and integrated force bounds of the preceding holds.
 I=S.I;cellId=S.cell;age=S.age;v0=S.v0;Blo=S.Blo;Bhi=S.Bhi;q=B.Q{cellId};expiry=S.expiry;
+useRuntimeNative=isfield(B,'inputBackend')&&strcmp(B.inputBackend,'mex')&&isfield(B,'runtimeKernel')&&B.runtimeKernel;
+if ~isempty(directMass)
+ if isfield(S,'lastDirectMass')&&abs(directMass-S.lastDirectMass)>B.rate*B.H+32*eps(max([1;abs(directMass);abs(S.lastDirectMass)]))
+  report.status='direct_mass_rate_contract';return;
+ end
+ % Read every sample, but retain the certified trim for the complete window.
+ % Exact samples do not imply a constant mass within a ZOH hold.
+ [directInterval,st]=CBF_ARPI_DIRECT_MASS_SAMPLE(I,q,age,directMass);
+ if st~=1,report.status='direct_mass_contract';return;end
+end
 if age==q.N
- [I,st]=CBF_ARPI_CAPACITY_OBSERVE(I,q,xh(13)-v0,Blo,Bhi);if st~=1,report.status='observer_contract';return;end
+ if isempty(directMass)
+  [I,st]=CBF_ARPI_CAPACITY_OBSERVE(I,q,xh(13)-v0,Blo,Bhi,useRuntimeNative);
+ else
+  I=directInterval;st=1;
+ end
+ if st~=1,report.status='observer_contract';return;end
  cellId=CBF_ARPI_FLIGHT_CELL(B,I);if isempty(cellId),report.status='mass_domain';return;end
  q=B.Q{cellId};age=0;report.observerUpdate=true;
  n=CBF_ARPI_FLIGHT_HORIZON(B,I);if n>=1,expiry=max(expiry,S.tick+n);end
@@ -34,7 +52,7 @@ if report.regionCacheHit,margin=rc.margin;V=rc.V;report.sensorNeedOld=rc.need;
 else,[margin,V,report.sensorNeedOld]=CBF_ARPI_STOP_REGION(p,v,a,S.planN,S.planEnd,D);end
 report.regionOldMs=1000*toc(rg);
 if margin<0||~isfinite(margin)||norm(O.sensorCenter(:)-(p+[0;0;D.L]))>D.ep+D.L*2*sin(D.theta_cable/2)+1e-10,report.status='old_geometry';return;end
-planeStart=tic;refresh=~isequal(ids,S.ids)||~isequal(c,S.c)||~isequal(Q,S.Q)||mod(S.tick,10)==0;
+planeStart=tic;refresh=(isfield(S,'forcePlaneRefresh')&&S.forcePlaneRefresh)||~isequal(ids,S.ids)||~isequal(c,S.c)||~isequal(Q,S.Q)||mod(S.tick,10)==0;
 N=S.N;b=S.b;report.planeRefresh=refresh;report.planeIntentMs=0;report.planeRowsMs=0;report.planeEigenMs=0;report.planeNormalMs=0;report.planeSupportMs=0;
 if refresh,
  Vintent=[];ti=tic;if ~isempty(ids)
@@ -88,7 +106,13 @@ report.nominalObstacleLimited=blocked&&guideRow==0;
 report.referenceObstacleLimited=blocked;report.guidanceRequested=guideRow>0;
 report.geometryActive=blocked||guideRow>0;
 report.guideRow=guideRow;report.referenceMargin=margin;report.stageMs(3)=1000*toc(stage);stage=tic;
-D.center=mean(I);[z,~,valid]=errorState(xh,p,v,a,D);
+D.center=mean(I);
+if useRuntimeNative
+ [status,prep]=CBF_ARPI_RUNTIME_KERNEL_MEX(3,xh,p,v,a,D.g,D.m,D.center,B.C{cellId}.K);
+ z=prep(1:16);valid=status==1&&all(isfinite(prep));
+else
+ [z,~,valid]=CBF_ARPI_ERROR_STATE(xh,p,v,a,D);
+end
 if ~valid,report.status='chart';return;end
 if ~S.certified&&max(abs(B.M*z)+B.ME)>1-1e-7,report.status='initial_state';return;end
 % No need to recheck the complete estimate box for the fallback at every tick:
@@ -97,11 +121,24 @@ B.currentMass=mean(I);
 it=tic;[u,kind,ok,diag,inputTiming]=CBF_ARPI_FLIGHT_INPUT(B,cellId,z,a,raw,previous,mode,P);
 report.inputWallMs=1000*toc(it);report.inputTiming=inputTiming;
 if ~ok,report.status='input';return;end
+reservation=[];
+if ~isempty(family)&&age+1==q.N
+ tr=tic;
+ [reservation,uc,rd]=CBF_ARPI_LOCAL_RESERVE(family,bankIndex,cellId,I,z,a,u,pn,vn,an,nn,ee,N,b,O,S.tick,@makeRows);
+ report.renewalMs=1000*toc(tr);report.renewalDetail=rd;
+ if isempty(reservation),u(:)=NaN;report.status='local_successor_unavailable';return;end
+ report.renewalTarget=reservation.target;report.renewalMargin=reservation.stateMargin;
+ if ~isequal(uc,u),u=uc;kind=4;report.renewalRepair=true;diag(1:2)=reservation.sourceMargin(1:2);diag(3:end)=NaN;end
+end
+if isempty(directMass)
 qb=xh(1:4);rv=qb(2:4);R=(qb(1)^2-rv'*rv)*eye(3)+2*rv*rv'+2*qb(1)*[0,-rv(3),rv(2);rv(3),0,-rv(1);-rv(2),rv(1),0];
 [lo,hi,valid]=CBF_ARPI_CAPACITY_FORCE_BOUNDS(u(1),R(:,3),xh(14:16),B.C{cellId},q);
 if ~valid,u(:)=NaN;report.status='force_contract';return;end
 Blo(age+1)=lo;Bhi(age+1)=hi;
+end
 next=S;next.p=pn;next.v=vn;next.a=an;next.planN=nn;next.planEnd=ee;next.lastJ=(an-a)/D.H;region.key={pn,vn,an,nn,ee,B.D};next.regionCache=region;next.tick=S.tick+1;next.certified=false;next.ids=ids;next.c=c;next.Q=Q;next.N=N;next.b=b;next.sensorCenter=O.sensorCenter(:);next.I=I;next.age=age+1;next.cell=cellId;next.expiry=expiry;next.v0=v0;next.Blo=Blo;next.Bhi=Bhi;
+if ~isempty(directMass),next.lastDirectMass=directMass;end
+next.pendingLocal=reservation;next.forcePlaneRefresh=false;
 report.ok=true;report.status='admitted';report.kind=kind;report.direct=kind==1;report.planReplaced=replaced;report.margin=margin;report.inputDiag=diag;report.proposed=u;report.stageMs(4)=1000*toc(stage);
 end
 function des=nominalAcceleration(p,v,a,Y,D)
@@ -179,14 +216,4 @@ t=(lo+hi)/2;n=unit(W*(t*z./(lam+t)));
 end
 function n=unit(d)
 s=norm(d);if s>1e-14,n=d/s;else,n=zeros(3,1);end
-end
-function [z,trim,valid]=errorState(x,p,v,a,D)
-s=a+[0;0;D.g];ge=norm(s);q=[ge+s(3);-s(2);s(1);0];q=q/norm(q);
-r=q(2:4);R=(q(1)^2-r'*r)*eye(3)+2*r*r'+2*q(1)*[0,-r(3),r(2);r(3),0,-r(1);-r(2),r(1),0];
-b=x(1:4);q0=q(1)*b(1)+r'*b(2:4);qv=q(1)*b(2:4)-b(1)*r-cross(r,b(2:4));
-if q0<0,q0=-q0;qv=-qv;end
-c=R'*x(14:16);cd=R'*cross(x(17:19),x(14:16));
-valid=q0>.5 && c(3)<-.5; % reject wrong chart, with large reserve vs bounded error
-z=[R'*(x(8:10)-p);R'*(x(11:13)-v);2*qv;x(5:7);c(1:2);cd(1:2)];
-trim=[(D.m+D.center)*ge;0;0;0];
 end

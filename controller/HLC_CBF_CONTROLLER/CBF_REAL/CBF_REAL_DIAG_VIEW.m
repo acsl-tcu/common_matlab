@@ -134,7 +134,12 @@ function txt=xy_cbf_mass_diag_text(info)
 used=scalar_num(member(info,'massUsedKg'));
 if ~isfinite(used),txt='';return;end
 est=scalar_num(member(info,'massEstimatorKg'));
-txt=sprintf(' | mCBF=%s mEst=%s',fmt_num(used),fmt_num(est));
+source=member(info,'massSource');
+if (ischar(source)||isstring(source))&&strcmp(source,'SIM_TRUTH')
+ txt=sprintf(' | mCBF=%s mTruthInput=%s',fmt_num(used),fmt_num(scalar_num(member(info,'massInputKg'))));
+else
+ txt=sprintf(' | mCBF=%s mEst=%s',fmt_num(used),fmt_num(est));
+end
 end
 
 function txt=xy_zoh_guard_diag_text(info)

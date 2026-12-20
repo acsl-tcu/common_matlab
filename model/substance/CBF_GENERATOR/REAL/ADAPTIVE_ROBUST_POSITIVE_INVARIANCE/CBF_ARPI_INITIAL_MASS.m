@@ -22,6 +22,10 @@ end
 % The declared physical domain is not inferred from a mass estimate.
 % Do not silently clip a stale/overlarge direct measurement to a bank cell.
 I=J+rate*(t-e.time)*[-1;1];
-assert(all(isfinite(I))&&I(1)<=I(2)&&I(1)>=P(1)&&I(2)<=P(2),'CBF:RpiMassEvidence','Mass interval exceeds declared physical domain');
+assert(all(isfinite(I))&&I(1)<=I(2),'CBF:RpiMassEvidence','Invalid mass evidence interval.');
+% Nonnegative physical payload is known independently of the measurement.
+% Intersect only with the physical prior, never with a candidate tube.
+I=[max(P(1),I(1));min(P(2),I(2))];
+assert(I(1)<=I(2),'CBF:RpiMassEvidence','Mass evidence contradicts declared physical domain');
 info=struct('kind',char(e.kind),'evidenceTime',e.time,'admissionTime',t,'interval',I,'width',diff(I),'physicalDomain',P,'rate',rate,'flightCertified',false);
 end

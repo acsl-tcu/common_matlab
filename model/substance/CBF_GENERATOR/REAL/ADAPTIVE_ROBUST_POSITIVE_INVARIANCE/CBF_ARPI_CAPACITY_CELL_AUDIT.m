@@ -3,7 +3,7 @@ function [M,stats]=CBF_ARPI_CAPACITY_CELL_AUDIT(d)
 % preimage polytope. Float64 audit, not directed rounding.
 H=d.H;m=d.m;g=d.g;L=d.L;c=mean(d.interval);J=d.J;
 assert(numel(J)==3&&all(isfinite(J))&&all(J>0)&&min([H,m,g,L])>0&&all(isfinite([H,m,g,L])));
-assert(numel(d.interval)==2&&d.interval(1)>0&&d.interval(2)>d.interval(1)&&d.interval(2)<=d.hi(1)/g-m+1e-12);
+assert(numel(d.interval)==2&&d.interval(1)>=0&&d.interval(2)>d.interval(1)&&d.interval(2)<=d.hi(1)/g-m+1e-12);
 assert(all(isfinite(d.E))&&all(d.E>=0)&&all(isfinite(d.DU))&&all(d.DU>=0)&&all(d.lo<d.hi));
 assert(d.Amax>0&&d.AZ>=0&&d.AZ<g&&d.AZ<=d.Amax&&d.Jmax>0);
 A=zeros(16);B=zeros(16,4);Ls=zeros(16,3);

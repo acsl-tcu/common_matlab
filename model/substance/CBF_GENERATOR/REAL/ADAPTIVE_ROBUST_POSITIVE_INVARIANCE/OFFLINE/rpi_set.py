@@ -13,7 +13,7 @@ HERE=Path(__file__).resolve().parent
 
 def run(cfg,template,out):
  m=cfg['m'];J=np.array(cfg['J']);g=cfg['g'];L=cfg['L'];H=cfg['H'];iv=np.array(cfg['massInterval']);center=np.mean(iv);width=iv[1]-iv[0];E=np.array(cfg['localErrorComponentBounds']);DU=np.array(cfg['DU']);Amax=cfg['Amax'];AZ=cfg['AZ'];Jmax=cfg['Jmax'];lo=np.array(cfg['lo']);hi=np.array(cfg['hi']);
- assert np.all(np.isfinite(np.r_[m,J,g,L,H,iv,E,DU,lo,hi,Amax,AZ,Jmax,cfg['thetaBodyLimit'],cfg['thetaCableLimit'],cfg['clearance'],cfg['sensorRadius']])) and J.shape==(3,) and E.shape==(16,) and DU.shape==lo.shape==hi.shape==(4,) and iv.shape==(2,) and min(m,g,L,H,*J,iv[0])>0 and width>=0 and np.all(E>=0) and np.all(DU>=0) and np.all(lo<hi) and 0<=AZ<g and Amax>=AZ and Jmax>0
+ assert np.all(np.isfinite(np.r_[m,J,g,L,H,iv,E,DU,lo,hi,Amax,AZ,Jmax,cfg['thetaBodyLimit'],cfg['thetaCableLimit'],cfg['clearance'],cfg['sensorRadius']])) and J.shape==(3,) and E.shape==(16,) and DU.shape==lo.shape==hi.shape==(4,) and iv.shape==(2,) and min(m,g,L,H,*J)>0 and iv[0]>=0 and width>=0 and np.all(E>=0) and np.all(DU>=0) and np.all(lo<hi) and 0<=AZ<g and Amax>=AZ and Jmax>0
  assert np.array(cfg['parts']).shape==(3,3) and np.all(np.isfinite(cfg['parts'])) and np.all(np.array(cfg['parts'])>=0) and cfg['clearance']>=0 and cfg['sensorRadius']>0 and 0<cfg['thetaBodyLimit']<math.pi/2 and 0<cfg['thetaCableLimit']<math.pi/2
  A,B,F,G,Q,Ls,tail=linear_model(m,J,g,L,center,H);Qabs=np.sum(abs(Q),axis=2)
  Ql=np.diag(cfg.get("lqrQ",[4,4,4,1,1,1,1,1,1,.2,.2,.2,4,4,1,1]));Rl=np.diag(cfg.get("lqrR",[.1,.01,.01,.01]));P=solve_discrete_are(F,G,Ql,Rl);K=-np.linalg.solve(Rl+G.T@P@G,G.T@P@F)

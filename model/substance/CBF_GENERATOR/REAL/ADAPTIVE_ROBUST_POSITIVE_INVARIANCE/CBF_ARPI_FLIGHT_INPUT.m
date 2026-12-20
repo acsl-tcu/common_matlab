@@ -3,7 +3,7 @@ function [u,kind,ok,diag,timing]=CBF_ARPI_FLIGHT_INPUT(B,j,z,a,raw,previous,mode
 % D1: existing polynomial objective search (nonconvex, no global claim).
 % Every non-backup input passes the original gate.
 % P may be the already generated 4x25 coefficient matrix or a lazy callback.
-timing=struct('coefficientMs',0,'mexGateMs',0,'matlabGateMs',0,'rayCapMs',0,'objectiveMs',0,'mexCalls',0,'matlabCalls',0,'rayCalls',0,'objectiveCalls',0,'prepareMs',0,'screenMs',0,'screenAll',false,'screenMarginLowerBound',NaN,'coefficientDetail',[],'nativeSelectionMs',0,'nativeSelectionUsed',false,'nativeSelectionFallback',false);
+timing=struct('coefficientMs',0,'mexGateMs',0,'matlabGateMs',0,'rayCapMs',0,'objectiveMs',0,'mexCalls',0,'matlabCalls',0,'rayCalls',0,'objectiveCalls',0,'prepareMs',0,'screenMs',0,'screenAll',false,'endpointNativeUsed',false,'endpointExactRows',NaN,'endpointSkippedRows',NaN,'endpointNativeMs',0,'screenMarginLowerBound',NaN,'coefficientDetail',[],'nativeSelectionMs',0,'nativeSelectionUsed',false,'nativeSelectionFallback',false);
 c=B.C{j};g=B.gate{j};trim=[(c.m+B.currentMass)*norm(a+[0;0;c.g]);0;0;0];
 backup=trim+c.K*z;u=nan(4,1);ok=false;kind=0;diag=nan(6,1);checks=0;useMex=isfield(B,'inputBackend')&&strcmp(B.inputBackend,'mex');
 if any(~isfinite([z;a;backup]))||~ismember(mode,[1,2]),return;end
@@ -16,6 +16,30 @@ tp=tic;az=c.A*z;h0=abs(z)+c.E+g.qerr+c.tail*sum(g.derr)+g.rem;
 % Only direct raw command: a conservative bound can certify ALL rows.
 % If any block is inconclusive, retain the original exact path (including
 % original independent MATLAB gate and boundary arithmetic for changed input).
+runtimeNative=useMex&&isfield(B,'runtimeKernel')&&B.runtimeKernel&&isfield(B,'nativeInputBank');
+if runtimeNative&&all(isfinite(raw))
+ ts=tic;dv=raw-trim;
+ if all(abs(dv)+c.DU<=c.ct)&&all(raw-c.DU>=c.lo)&&all(raw+c.DU<=c.hi)
+  % Hold and input checks retain the original MATLAB arithmetic. Only the
+  % endpoint rows move to the packed, conservative native direct gate.
+  f=az+c.B*dv;hh=h0+c.tail*sum(abs(f));
+  for ell=1:9,hh=hh+abs(c.Q(:,:,ell)*f);end
+  hm=min(c.h-hh);
+  if isfinite(hm)&&hm>=1e-10
+   pack=B.nativeInputBank{j};tm=tic;
+   [pass,ed]=CBF_ARPI_RUNTIME_KERNEL_MEX(5,pack.args{1:3},pack.groups,pack.gs,z,dv);
+   timing.endpointNativeMs=1000*toc(tm);
+   if pass==1&&all(isfinite(ed))&&ed(1)>=1e-7&&sum(ed(2:3))==numel(g.b)
+    u=raw;kind=1;diag=[hm;ed(1);1;1;0;0];
+    timing.endpointNativeUsed=true;timing.endpointSkippedRows=ed(2);timing.endpointExactRows=ed(3);
+    timing.screenAll=ed(3)==0;timing.screenMarginLowerBound=ed(1);
+    timing.screenMs=1000*toc(ts);timing.prepareMs=1000*toc(tp);return;
+   end
+  end
+ end
+ timing.screenMs=1000*toc(ts);
+end
+if ~runtimeNative
 if useMex&&isfield(g,'screenL')&&all(isfinite(raw))
  ts=tic;dv=raw-trim;
  if all(abs(dv)+c.DU<=c.ct)&&all(raw-c.DU>=c.lo)&&all(raw+c.DU<=c.hi)
@@ -31,6 +55,7 @@ if useMex&&isfield(g,'screenL')&&all(isfinite(raw))
   end
  end
  timing.screenMs=1000*toc(ts);
+end
 end
 lz=g.L*z;timing.prepareMs=1000*toc(tp);
 [pass,d]=admit(raw);if pass

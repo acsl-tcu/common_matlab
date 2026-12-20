@@ -48,7 +48,7 @@ for k=order
   for ii=1:qn
    ix=(ii-1)*256+1:min(ii*256,numel(g.b));g.screenL(ii,:)=max(abs(g.L(ix,:)),[],1);g.screenU(ii,:)=max(abs(g.U(ix,:)),[],1);g.screenB(ii)=max(g.b(ix));
   end
-  b.gate{j}=g;
+  b.gate{j}=g;b.disturbance{j}=Wj;
  end
  B=b;info.found=true;info.reason='admitted';return;
 end
