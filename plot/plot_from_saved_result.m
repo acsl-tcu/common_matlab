@@ -48,9 +48,25 @@ settings.run.fft_time   = 0;   % FFT (時間区間指定)
 % input: controller input    inner_input1:4: transmitter input
 % p1-p2: x-y 2D plot    p1-p2-p3: x-y-z 3D plot
 % {"A","B"}: 重ね書き (1つ目 実線, 2つ目 破線, 3つ目以降 点線・一点鎖線)
+% estimator, sensor, reference, (plant) どの値を表示するかは途中のキーボード入力で決定します．
+% (sensor.p / sensor.pL / sensor.pT は属性を聞かず、sensor.result.output の実データを読みます)
+
 % settings.target = {"p", "q", "input",{"estimator.result.state.pL", "p"},{"controller.result.input_hinf2:3", "controller.result.input_lqr2:3"},"estimator.result.state.mL","controller.result.theatx","controller.result.theaty","v"};
 % 例:
-settings.target = {"p", "v", "q", "w", "input", "input2:4", "p1-p2","estimator.result.state.mL"};
+% settings.target = {"p", "v", "q", "w", "input", "input2:4", "p1-p2","estimator.result.state.mL"};
+% settings.target={"controller.result.xdresult1:4:28"};
+
+% settings.target = {"controller.result.xdresult1","controller.result.xdresult2","controller.result.xdresult3",...
+% "controller.result.xdresult4","controller.result.xdresult5","controller.result.xdresult6",...
+% "controller.result.xdresult7","controller.result.xdresult8","controller.result.xdresult9",...
+% "controller.result.xdresult10","controller.result.xdresult11","controller.result.xdresult12",...
+% "controller.result.xdresult13","controller.result.xdresult14","controller.result.xdresult15",...
+% "controller.result.xdresult16","controller.result.xdresult17","controller.result.xdresult18",...
+% "controller.result.xdresult19","controller.result.xdresult20","controller.result.xdresult21",...
+% "controller.result.xdresult22","controller.result.xdresult23","controller.result.xdresult24",...
+% "controller.result.xdresult25","controller.result.xdresult26","controller.result.xdresult27",...
+% "controller.result.xdresult28"};
+
 % settings.target = {"p", "input", "inner_input", "p1-p2", "estimator.result.state.pL", "estimator.result.state.mL"};  % 質量推定用 exp
 % settings.target = {"controller.result.norm", "controller.result.normF", "controller.result.cond", "controller.result.rcond", "controller.result.sigmin"};
 
@@ -90,11 +106,11 @@ settings.fft_items   = {["estimator.result.state.pL", "e"], ["input", ""]};   % 
 
 if logger.fExp == 1
     settings.attribute = ["e", "s", "r"];
-else
+else 
     settings.attribute = ["e", "s", "r", "p"];
 end
 
-%% 実行
+% 実行
 if settings.run.plot
     plot_targets(logger, filename, settings);
 end

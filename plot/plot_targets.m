@@ -1,9 +1,9 @@
-%plot_targets
 function plot_targets(logger, filename, settings)
 % settings.target の各ターゲットをプロットして，必要なら保存する
 % 呼び出し元: plot_from_saved_result.m
 % target に cell配列を渡すと重ね書き: {"p","estimator.result.state.pL"}
 %   重ね書きの凡例: "result." より後ろのフィールド名 + (線の番号) + (属性)
+% sensor.p / sensor.pL / sensor.pT は sensor.result.output の列を実データとして読む
 
 settings.phase = norm_phase(settings.phase);
 
@@ -33,10 +33,15 @@ for i = 1:numel(targets)
 
         field_atts = cell(1, numel(parts));
         for pIdx = 1:numel(parts)
-            field_atts{pIdx} = select_attribute(parts(pIdx), tmp);
+            if is_sensor_output(parts(pIdx))
+                field_atts{pIdx} = "s";               % sensor.* は属性を聞かない
+            else
+                field_atts{pIdx} = select_attribute(parts(pIdx), tmp);
+            end
         end
 
         tstr = strjoin(parts, '_');   % ファイル名・識別用
+        tstr = strrep(tstr, '.', '');
         att  = strjoin(cellfun(@char, field_atts, 'UniformOutput', false), '');
 
         % ---- データを先にまとめて取得 (フィールド x 属性) ----
@@ -46,7 +51,7 @@ for i = 1:numel(targets)
             chars(chars == "") = [];
             if isempty(chars), chars = ""; end          % 属性なしのフィールド対策
             for cIdx = 1:numel(chars)
-                D{end+1} = logger.data(1, parts(pIdx), chars(cIdx), "phase", settings.phase); %#ok<AGROW>
+                D{end+1} = get_target_data(logger, parts(pIdx), chars(cIdx), settings.phase); %#ok<AGROW>
                 Dpart(end+1) = pIdx;        %#ok<AGROW>
                 Dchar(end+1) = chars(cIdx); %#ok<AGROW>
             end
@@ -72,7 +77,9 @@ for i = 1:numel(targets)
             if ~isempty(ridx), fname = fname(ridx(1) + length('result.') : end); end
             fname = strrep(fname, '_', '\_');
             att_txt = "";
-            if strlength(Dchar(k)) > 0, att_txt = " (" + Dchar(k) + ")"; end   % 属性を選んだ場合は e/s/r を併記
+            if strlength(Dchar(k)) > 0 && ~is_sensor_output(parts(Dpart(k)))
+                att_txt = " (" + Dchar(k) + ")";        % 属性を選んだ場合は e/s/r を併記
+            end
 
             for axIdx = 1:size(data, 2)
                 cidx_total = cidx_total + 1;
@@ -90,18 +97,35 @@ for i = 1:numel(targets)
 
         fig = gcf;
         ax = gca;
-                set(ax.YLabel, 'String', ylab, 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.YLabel, 'String', ylab, 'Interpreter','latex', 'FontSize', settings.fontsize)
         set(ax.XLabel, 'String', '$t$ [s]', 'Interpreter','latex', 'FontSize', settings.fontsize)
-        set(ax.XAxis, 'FontSize', settings.fontsize - 2)   % 目盛りの文字 (logger.plot と同じ)
+        set(ax.XAxis, 'FontSize', settings.fontsize - 2)    % 目盛りの文字 (logger.plot と同じ)
         set(ax.YAxis, 'FontSize', settings.fontsize - 2)
         legend(legend_entries, 'Interpreter','latex', 'FontSize', settings.legend_fontsize)
-        
+
         y_min = min(cellfun(@(d) min(d(:),[],'omitnan'), D));
         y_max = max(cellfun(@(d) max(d(:),[],'omitnan'), D));
         if isfinite(y_min) && isfinite(y_max)
             if y_min == y_max, y_max = y_max + 0.000000001; end
             ylim([y_min y_max])
         end
+
+    elseif is_sensor_output(string(tgt))
+        % ========== sensor.p / sensor.pL / sensor.pT (sensor.result.output の実データ) ==========
+        tstr = string(tgt);
+        figure(i); clf
+        data = get_target_data(logger, tstr, "s", settings.phase);
+        t    = get_phase_time(logger, settings.phase, size(data,1));
+        plot(t, data, 'LineWidth', settings.linewidth)
+        grid on
+        fig = gcf;
+        ax  = gca;
+        set(ax.XLabel, 'String', '$t$ [s]', 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.YLabel, 'String', strrep(char(tstr), '_', '\_'), 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.XAxis, 'FontSize', settings.fontsize - 2)
+        set(ax.YAxis, 'FontSize', settings.fontsize - 2)
+        legend({'$x$','$y$','$z$'}, 'Interpreter','latex', 'FontSize', settings.legend_fontsize)
+        tstr = strrep(tstr, '.', '');
 
     else
         % ========== 単一フィールド用の処理 ==========
@@ -284,6 +308,32 @@ end
 
 
 %% Local functions
+
+function tf = is_sensor_output(name)
+% sensor.result.output の列を実データとして読むターゲット名かどうか
+tf = any(string(name) == ["sensor.p", "sensor.pL", "sensor.pT"]);
+end
+
+function data = get_target_data(logger, name, att, phase)
+% 通常は logger.data をそのまま使う。
+% "sensor.p" / "sensor.pL" / "sensor.pT" は sensor.result.output の列を実データとして読む。
+%   sensor.p  : 1〜3列 (ドローン位置)
+%   sensor.pL : 7〜9列 (牽引物位置)
+%   sensor.pT : 10〜12列 (紐の向き, 単位ベクトル)
+name = string(name);
+cols = [];
+switch name
+    case "sensor.p",  cols = 1:3;
+    case "sensor.pL", cols = 7:9;
+    case "sensor.pT", cols = 10:12;
+end
+if isempty(cols)
+    data = logger.data(1, name, att, "phase", phase);
+else
+    so   = logger.data(1, "sensor.result.output", "s", "phase", phase);
+    data = so(:, cols);
+end
+end
 
 function save_fig(fig, settings, filename, figname_att)
 % settings.fsave に従って図を保存する (0なら保存しない)
