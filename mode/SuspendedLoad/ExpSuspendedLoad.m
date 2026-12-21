@@ -67,6 +67,8 @@ agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",1.3,"
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"zd",agent.estimator.result.state.p(3)-L,"te",10)); % zd = -Lとするのがミソ
 
 agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
+% 1: H∞ / 0: LQR
+% useHinf = 0; agent.controller.set_function_class("hlc_hinf_suspended", HLC_HINF_SUSPENDED_LOAD(agent, Controller_HL_Suspended_Load(dt,agent), useHinf));
 % agent.controller.set_function_class("hl",HLC(agent,Controller_HL(dt)));
 agent.input_transform.set_function_class("thrust2throttle", THRUST2THROTTLE_DRONE(agent, InputTransform_Thrust2Throttle_drone())); % 推力からスロットルに変換
 
