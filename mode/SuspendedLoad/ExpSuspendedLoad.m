@@ -12,7 +12,7 @@ logger.display_on = true;
 logger.set_time_handler(time);
 fprintf("表示物\nref:[px, py, pz]  est:[px, py, pz]  U:[T, tx, ty, tz]  mL\n\n");
 
-motive = Connector_Natnet('192.168.100.59'); % connect to Motive 405
+motive = Connector_Natnet('192.168.101.59'); % connect to Motive 405
 motive.getData([], []); % get data from Motive
 Drone = motive.result.rigid(1);
 Load = motive.result.rigid(2);
@@ -28,15 +28,15 @@ initial_state.wL = [0; 0; 0];
 agent = DRONE;
 agent.parameter = DRONE_PARAM_SUSPENDED_LOAD("DIATONE");
 agent.parameter.set("mass", 0.762); %0.0968); %0.968
-agent.parameter.set("cableL", 0.97); %1.037 0.992,0.647,p0.613,0.460,0.956 長門0.97 武蔵0.55
+agent.parameter.set("cableL", 1.03); %1.037 0.992,0.647,p0.613,0.460,0.956 長門0.97 武蔵0.55
 % agent.parameter.set("cableL",1.047);%0.992,0.647,p0.613,0.460,0.956
-agent.parameter.set("loadmass", 0.01); %0.0968); %0.968 %0.14棒入り
+agent.parameter.set("loadmass", 0.146); %0.0968); %0.968 %0.14棒入り
 % agent.parameter.set("loadmass",0.6);%0.0968);%0.968 フィラトケース0.239
 agent.parameter.set("jx", 0.06); %0.0968); %0.968
 agent.parameter.set("jy", 0.06); %0.0968); %0.968
 agent.parameter.set("jz", 0.09); %0.0968); %0.968
 
-agent.plant = DRONE_EXP_MODEL(agent, Model_Drone_Exp(dt, initial_state, "serial", "COM3")); %有線プロポ
+agent.plant = DRONE_EXP_MODEL(agent, Model_Drone_Exp(dt, initial_state, "serial", "COM4")); %有線プロポ
 agent.sensor.set_function_class("motive", MOTIVE(agent, motive, dt,"output_func",@motive_output,"rigid_id",[1,2],"state_list",{["p","q"],"p"}));
 % agent.sensor.set_function_class("motive", MOTIVE(agent, motive, dt,"output_func",@motive_output,"rigid_id",[2,1],"state_list",{["p","q"],"p"}));
 function y = motive_output(obj,data)
@@ -53,12 +53,12 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF_SuspendedLoad
 agent.estimator.set_function_class("loadstate", SUSPENDED_LOAD_STATE_MANAGER(agent,"td",10));
 
 L = agent.parameter.cableL;
-agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",10,"center",[0;0;1.5],"radius",[1,1,0]},4})); % hovering at(0,0,0)
+agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",15,"center",[0;0;1.3],"radius",[0.8,0.8,0]},6})); % hovering at(0,0,0)
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",25,"center",[0;0;1],"radius",[0.5,0.5,0.5]},4})); % saddle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_triangle",{"freq",15,"center",[0;0;1.5],"radius",[1,1,0]},4})); % triangle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_p2p_back_and_forth",{"p0",[-0.5;0;1.5], "p1",[1;0;1.5], "t_go",5.0, "t_hold",5.0, "t_back",5.0},4})); %P2P
 agent.reference.set_function_class("sload", SUSPENDED_LOAD_REF_ADJUST(agent));
-agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",1.5,"te",5));
+agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",1.3,"te",5));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"zd",agent.estimator.result.state.p(3)-L,"te",10)); % zd = -Lとするのがミソ
 
 agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
