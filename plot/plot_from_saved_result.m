@@ -53,8 +53,8 @@ settings.run.fft_time   = 0;   % FFT (時間区間指定)
 
 % settings.target = {"p", "q", "input",{"estimator.result.state.pL", "p"},{"controller.result.input_hinf2:3", "controller.result.input_lqr2:3"},"estimator.result.state.mL","controller.result.theatx","controller.result.theaty","v"};
 % 例:
-% settings.target = {"p","controller.result.theatx","controller.result.theaty"};
-settings.target = {"p",{"estimator.result.state.pL", "p"}, "q", "w", "input", "input2:4", "p1-p2","estimator.result.state.mL", "v"};
+settings.target = {"p","controller.result.theatx","controller.result.theaty"};
+% settings.target = {"p",{"estimator.result.state.pL", "p"}, "q", "w", "input", "input2:4", "p1-p2","estimator.result.state.mL", "v"};
 % settings.target={"controller.result.xdresult5:8","controller.result.xdresult9:11","controller.result.xdresult12:14",...
 %     "controller.result.xdresult15:17","controller.result.xdresult18:20","controller.result.xdresult21:23","controller.result.xdresult24:26",...
 %     "controller.result.xdresult27:28"};

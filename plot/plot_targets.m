@@ -4,6 +4,7 @@ function plot_targets(logger, filename, settings)
 % target に cell配列を渡すと重ね書き: {"p","estimator.result.state.pL"}
 %   重ね書きの凡例: "result." より後ろのフィールド名 + (線の番号) + (属性)
 % sensor.p / sensor.pL / sensor.pT は sensor.result.output の列を実データとして読む
+% controller.result.theatx / theaty は記録がなければ estimator.result.state.pT から atan2d で求める
 
 settings.phase = norm_phase(settings.phase);
 
@@ -33,8 +34,8 @@ for i = 1:numel(targets)
 
         field_atts = cell(1, numel(parts));
         for pIdx = 1:numel(parts)
-            if is_sensor_output(parts(pIdx))
-                field_atts{pIdx} = "s";               % sensor.* は属性を聞かない
+            if is_sensor_output(parts(pIdx)) || is_theat(parts(pIdx))
+                field_atts{pIdx} = "s";               % 属性を聞かない (sensor.*, theatx/theaty)
             else
                 field_atts{pIdx} = select_attribute(parts(pIdx), tmp);
             end
@@ -51,7 +52,7 @@ for i = 1:numel(targets)
             chars(chars == "") = [];
             if isempty(chars), chars = ""; end          % 属性なしのフィールド対策
             for cIdx = 1:numel(chars)
-                D{end+1} = get_target_data(logger, parts(pIdx), chars(cIdx), settings.phase); %#ok<AGROW>
+                D{end+1} = get_target_data(logger, parts(pIdx), chars(cIdx), settings); %#ok<AGROW>
                 Dpart(end+1) = pIdx;        %#ok<AGROW>
                 Dchar(end+1) = chars(cIdx); %#ok<AGROW>
             end
@@ -77,7 +78,7 @@ for i = 1:numel(targets)
             if ~isempty(ridx), fname = fname(ridx(1) + length('result.') : end); end
             fname = strrep(fname, '_', '\_');
             att_txt = "";
-            if strlength(Dchar(k)) > 0 && ~is_sensor_output(parts(Dpart(k)))
+            if strlength(Dchar(k)) > 0 && ~is_sensor_output(parts(Dpart(k))) && ~is_theat(parts(Dpart(k)))
                 att_txt = " (" + Dchar(k) + ")";        % 属性を選んだ場合は e/s/r を併記
             end
 
@@ -114,7 +115,7 @@ for i = 1:numel(targets)
         % ========== sensor.p / sensor.pL / sensor.pT (sensor.result.output の実データ) ==========
         tstr = string(tgt);
         figure(i); clf
-        data = get_target_data(logger, tstr, "s", settings.phase);
+        data = get_target_data(logger, tstr, "s", settings);
         t    = get_phase_time(logger, settings.phase, size(data,1));
         plot(t, data, 'LineWidth', settings.linewidth)
         grid on
@@ -126,6 +127,27 @@ for i = 1:numel(targets)
         set(ax.YAxis, 'FontSize', settings.fontsize - 2)
         legend({'$x$','$y$','$z$'}, 'Interpreter','latex', 'FontSize', settings.legend_fontsize)
         tstr = strrep(tstr, '.', '');
+
+    elseif is_theat(string(tgt))
+        % ========== theatx / theaty (記録がなければ pT から atan2d で求める) ==========
+        tstr = string(tgt);
+        figure(i); clf
+        [data, src] = get_theat_data(logger, tstr, settings);
+        t = get_phase_time(logger, settings.phase, size(data,1));
+        plot(t, data, 'LineWidth', settings.linewidth)
+        grid on
+        fig = gcf;
+        ax  = gca;
+        if tstr == "controller.result.theatx"
+            ylab = "$\theta_x$ [deg]";
+        else
+            ylab = "$\theta_y$ [deg]";
+        end
+        set(ax.XLabel, 'String', '$t$ [s]', 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.YLabel, 'String', ylab, 'Interpreter','latex', 'FontSize', settings.fontsize)
+        set(ax.XAxis, 'FontSize', settings.fontsize - 2)
+        set(ax.YAxis, 'FontSize', settings.fontsize - 2)
+        legend(src, 'Interpreter','none', 'FontSize', settings.legend_fontsize)
 
     else
         % ========== 単一フィールド用の処理 ==========
@@ -314,13 +336,23 @@ function tf = is_sensor_output(name)
 tf = any(string(name) == ["sensor.p", "sensor.pL", "sensor.pT"]);
 end
 
-function data = get_target_data(logger, name, att, phase)
+function tf = is_theat(name)
+% theatx / theaty のターゲット名かどうか
+tf = any(string(name) == ["controller.result.theatx", "controller.result.theaty"]);
+end
+
+function data = get_target_data(logger, name, att, settings)
 % 通常は logger.data をそのまま使う。
 % "sensor.p" / "sensor.pL" / "sensor.pT" は sensor.result.output の列を実データとして読む。
 %   sensor.p  : 1〜3列 (ドローン位置)
 %   sensor.pL : 7〜9列 (牽引物位置)
 %   sensor.pT : 10〜12列 (紐の向き, 単位ベクトル)
+% "controller.result.theatx/theaty" は記録がなければ pT から求める (get_theat_data)
 name = string(name);
+if is_theat(name)
+    data = get_theat_data(logger, name, settings);
+    return
+end
 cols = [];
 switch name
     case "sensor.p",  cols = 1:3;
@@ -328,10 +360,69 @@ switch name
     case "sensor.pT", cols = 10:12;
 end
 if isempty(cols)
-    data = logger.data(1, name, att, "phase", phase);
+    data = logger.data(1, name, att, "phase", settings.phase);
 else
-    so   = logger.data(1, "sensor.result.output", "s", "phase", phase);
+    so   = logger.data(1, "sensor.result.output", "s", "phase", settings.phase);
     data = so(:, cols);
+end
+end
+
+function [ang, src] = get_theat_data(logger, name, settings)
+% theatx / theaty の角度 [deg] を返す。
+%   記録がある点: 記録値 (settings.theat_unit が "rad" なら deg に変換)
+%   記録がない点 (NaN, またはフィールドなし): estimator.result.state.pT から
+%       theatx = atan2d(pT(1), -pT(3)),  theaty = atan2d(pT(2), -pT(3))
+%   src: 凡例用の文字列 (記録値 / pT から計算 / 記録値+pTで補完)
+name = string(name);
+fld  = erase(name, "controller.result.");          % "theatx" or "theaty"
+if fld == "theatx", comp = 1; else, comp = 2; end
+
+cr = logger.Data.agent(settings.agent_id).controller.result;
+n  = find(~cellfun(@isempty, cr), 1, 'last');
+rec = nan(n,1);
+for k = 1:n
+    if isfield(cr{k}, fld) && ~isempty(cr{k}.(fld)), rec(k) = cr{k}.(fld)(1); end
+end
+if isfield(settings, 'theat_unit') && string(settings.theat_unit) == "rad"
+    rec = rad2deg(rec);
+end
+
+% 記録がない点を pT から求める
+miss = isnan(rec);
+ang  = rec;
+if any(miss)
+    pT = nan(n,3);
+    er = logger.Data.agent(settings.agent_id).estimator.result;
+    for k = 1:min(n, numel(er))
+        if ~isempty(er{k}) && isfield(er{k}, 'state') ...
+                && isprop(er{k}.state, 'pT') && ~isempty(er{k}.state.pT)
+            pT(k,:) = er{k}.state.pT(:).';
+        end
+    end
+    calc = atan2d(pT(:,comp), -pT(:,3));
+    ang(miss) = calc(miss);
+end
+
+% phase 区間(空回しの先頭4つは除く)に切り出す
+mask = false(n,1);
+if isempty(settings.phase)
+    mask(:) = true;
+else
+    ph  = char(logger.Data.phase(1:n));
+    ids = ismember(ph(:), char(settings.phase));
+    i1  = find(ids(5:end), 1);
+    i2  = find(ids(5:end), 1, 'last');
+    if ~isempty(i1), mask(4+i1 : 4+i2) = true; end
+end
+ang = ang(mask);
+
+% 凡例の元データの種類
+if all(miss)
+    src = fld + " (from pT)";
+elseif any(miss)
+    src = fld + " (log + pT)";
+else
+    src = fld + " (log)";
 end
 end
 
