@@ -3,7 +3,6 @@ dt = 0.025; % sampling period
 te = 50; % termina time
 time = TIME(ts,dt,te);
 in_prog_func = @(app) in_prog(app);
-post_func = @(app) post(app);
 logger = LOGGER(1, size(ts:dt:te, 2), 0, [],[]); % target, number, fExp, items, agent_items, option
 logger.display_func = @(agent, time) build_display_vector(agent, time);
 logger.display_on = true;
@@ -67,16 +66,58 @@ agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"z
 
 agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
 
-agent.set_cha_allocation_for_all("sensor","motive");
+%% ============================================================
+% 障害物・地面の定義
+% ============================================================
+
+sceneName = 'scene_cylinders_high_side';
+% sceneName = 'scene_gate_square';
+% sceneName = 'scene_showcase_13';
+% sceneName = 'scene_mixed_obstacles';
+
+% 障害物近似方式
+approxMethod = 'single_ellipsoid';
+
+% 地面
+chosenGround = 'ground_z0';
+
+% 障害物生成
+worldObstacles = DRONE_OBSTACLES( ...
+    sceneName, ...
+    approxMethod, ...
+    chosenGround);
+
+%% ============================================================
+% 球形模擬センサ
+% ============================================================
+
+% 検知半径 [m]
+raSensorRadiusM = 5.0;
+
+% センサ設定
+raSensorCfg = ra_sim_sensor_config(raSensorRadiusM);
+
+% センサ登録
+agent.sensor.set_function_class("cbf_spherical", ...
+    CBF_SIM_SPHERICAL_SENSOR( ...
+    agent, worldObstacles, raSensorCfg));
+
+% Motiveと球形模擬センサを両方使用
+agent.set_cha_allocation_for_all( ...
+    "sensor", ["motive", "cbf_spherical"]);
+%---------------------------------------------------
 agent.set_cha_allocation_for_all("estimator",["ekf","loadstate"]);
 agent.cha_allocation.a.reference =["takeoff","sload"]; % aも忘れずにセットする
 agent.cha_allocation.t.reference =["takeoff","sload"];
 agent.cha_allocation.f.reference =["timevarying","sload"];
 agent.cha_allocation.l.reference =["landing","sload"];
 
+% 障害物情報を動画描画へ渡す
+post_func = @(app) post(app, worldObstacles, raSensorRadiusM);
+
 %%
 
-function post(app)
+function post(app, worldObstacles, sensorRadius)
 % シミュレーション終了後の結果表示とアニメーション作成。
 app.logger.plot({{1, "p", "er"},{1, "estimator.result.state.pL", "e"}},"ax",app.UIAxes,"phase","tfl");
 % app.logger.plot({1, "state.mL", "e"},"phase","tfl");
@@ -91,24 +132,31 @@ app.logger.plot({1, "controller.result.controllertime_total", ""}, "phase", "f",
 % app.logger.plot({{1, "reference.result.state.xd1:3", ""},{1,"reference.result.state.xd5:7",""}},"phase","f","fig_num",4);
 % app.logger.plot({{1, "reference.result.state.xd9:11", ""},{1,"reference.result.state.xd13:15",""}},"phase","f","fig_num",5);
 
-show_suspended_load_animation(app); % アニメーション描画
+show_suspended_load_animation(app, worldObstacles, sensorRadius); % アニメーション描画
 end
 
-function show_suspended_load_animation(app)
-% 単機の吊り下げモデルをアニメーション表示する。
+function show_suspended_load_animation(app, worldObstacles, sensorRadius)
+
+% 単機の吊り下げモデルと障害物のアニメーション表示
 if app.logger.k <= 1
     return
 end
 
-mov = DRAW_SUSPENDED_LOAD(app.logger, ...
-    "target", 1, ...
-    "self", app.agent(1));
-mov.animation(app.logger,"target", 1,"self", app.agent(1));%表示だけ用
+DRAW_SUSPENDED_LOAD_OBSTACLES( ...
+    app.logger, app.agent(1), worldObstacles, ...
+    'target', 1, ...
+    'cameraMode', 'combined', ...
+    'showOriginal', true, ...
+    'showApprox', true, ...
+    'showGround', true, ...
+    'showLabels', true, ...
+    'showSensorSphere', false, ...
+    'sensorRadius', sensorRadius, ...
+    'skip', 2, ...
+    'fps', 20, ...
+    'pause', 0, ...
+    'mp4', '');
 
-% mov.animation(app.logger,"target", 1,"self", app.agent(1),"mp4", true, "pause", 0);%mp4保存用
-
-% mov.animation(app.logger, "target", 1,"self", app.agent(1), "gif", "Data/suspended_load.gif", ...
-%     "fps", 20,"gif_delay", 0.05,"skip", 2, "pause", 0);%gif保存用
 end
 
 function in_prog(app)
