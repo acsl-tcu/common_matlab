@@ -47,6 +47,32 @@ opts = set_default(opts,'approxAlpha',0.23);
 opts = set_default(opts,'motionSamples',21);
 opts = set_default(opts,'showSystemApprox',true);
 opts = set_default(opts,'systemApproxAlpha',0.22);
+% 'visual': continuous display around the rendered system (not CBF geometry).
+% 'logged': original exact logged CBF geometry; no fallback.
+opts = set_default(opts,'systemApproxMode','visual');
+opts = set_default(opts,'showDroneSphere',true);
+opts = set_default(opts,'showCableEllipsoid',true);
+opts = set_default(opts,'showLoadSphere',true);
+opts = set_default(opts,'droneSphereRadius',[]);
+opts = set_default(opts,'loadSphereRadius',[]);
+opts = set_default(opts,'cableEllipsoidRadius',0.05);
+opts = set_default(opts,'systemApproxColor',[0.12 0.42 0.9]);
+validateattributes(opts.systemApproxAlpha,{'numeric'},{'scalar','finite','>=',0,'<=',1});
+validateattributes(opts.cableEllipsoidRadius,{'numeric'},{'scalar','finite','positive'});
+validateattributes(opts.systemApproxColor,{'numeric'},{'vector','numel',3,'finite','>=',0,'<=',1});
+visualMode=strcmpi(opts.systemApproxMode,'visual');
+assert(visualMode || strcmpi(opts.systemApproxMode,'logged'),'Invalid systemApproxMode.');
+if opts.showSystemApprox && visualMode
+    param=self.parameter;
+    if isempty(opts.droneSphereRadius)
+        opts.droneSphereRadius=hypot(hypot(param.Lx/2,param.Ly/2)+param.rotor_r,0.021);
+    end
+    if isempty(opts.loadSphereRadius)
+        opts.loadSphereRadius=param.Length;
+    end
+    validateattributes(opts.droneSphereRadius,{'numeric'},{'scalar','finite','positive'});
+    validateattributes(opts.loadSphereRadius,{'numeric'},{'scalar','finite','positive'});
+end
 
 assert(isequal(opts.target,1), 'Only target=1 is supported.');
 validateattributes(opts.fps,{'numeric'},{'scalar','finite','positive'});
@@ -99,7 +125,7 @@ end
 [obstacleDrawer, obstacleBounds] = create_layer(ax,world,opts,t(1:N));
 % Draw only actual logged CBF geometry. Missing records are NOT reconstructed.
 geomLog={};
-if opts.showSystemApprox
+if opts.showSystemApprox && ~visualMode
     try
         geomLog=logger.Data.agent(1).controller.result;
         assert(iscell(geomLog),'CBF91:GeometryLog');
@@ -146,6 +172,10 @@ end
 % distant obstacles are INCLUDED in the viewing limits by default.
 flightPts=[p(1:N,:);pL(1:N,:)];
 flightBounds=[min(flightPts,[],1);max(flightPts,[],1)];
+if opts.showSystemApprox && visualMode
+    pad=max([opts.droneSphereRadius,opts.loadSphereRadius,opts.cableEllipsoidRadius]);
+    flightBounds=flightBounds+[-pad*ones(1,3);pad*ones(1,3)];
+end
 % Include actual logged shape extents (no clipping when offset/radius changes).
 for ii=1:min(N,numel(geomLog))
     gg=logged_geometry91(geomLog,ii);
@@ -239,9 +269,14 @@ try
             set_window(ax,camCenter,half);
             update_ground_extent(obstacleDrawer,ax);
         end
-        gg=logged_geometry91(geomLog,k);
+        if opts.showSystemApprox && visualMode
+            gg=visual_geometry(p(k,:),pL(k,:),opts);
+        else
+            gg=logged_geometry91(geomLog,k);
+        end
         [systemHandles,systemLabels]=draw_geometry91(ax,systemHandles,systemLabels,gg,systemMesh,size(sx),opts);
         if isempty(gg),note=' | no active logged system geometry';else,note=' | translucent: CBF estimated geometry';end
+        if visualMode && opts.showSystemApprox,note=' | translucent: display geometry';end
         if ~opts.showSystemApprox,note='';end
         title(ax,sprintf('Suspended load / obstacles    t = %.3f s%s',t(k),note));
         drawnow;
@@ -613,7 +648,7 @@ for ii=1:4
         'FaceColor',rotorColors{ii},'EdgeColor','none');
     arrow=quiver3(ax,rotorCenters(ii,1),rotorCenters(ii,2), ...
         rotorCenters(ii,3),0,0,1, ...
-        'Color',rotorColors{ii},'LineWidth',1.2,'AutoScale','off');
+        'Color',rotorColors{ii},'LineWidth',1.2,'AutoScale','off','Visible','off');
     thrustTransforms(ii)=hgtransform('Parent',ax);
     set(arrow,'Parent',thrustTransforms(ii));
 end
@@ -679,15 +714,36 @@ while numel(hh)<numel(gg)
 end
 for j=1:numel(hh)
     if j>numel(gg),set(hh(j),'Visible','off');set(ll(j),'Visible','off');continue;end
-    Q=gg(j).Q;[V,D]=eig((Q+Q.')/2);r=sqrt(diag(D));
+    Q=gg(j).Q;[V,D]=eig((Q+Q.')/2);r=sqrt(max(diag(D),0));
     xyz=V*diag(r)*mesh0+gg(j).center(:);
     ty=gg(j).type;col=[.1 .65 .45];label='Cable ellipsoid';
     if strcmp(ty,'DRONE_SPHERE'),col=[.12 .42 .9];label='Body sphere';
     elseif strcmp(ty,'LOAD_SPHERE'),col=[.85 .55 .12];label='Load sphere';
     elseif strcmp(ty,'LOAD_PROTECT_SPHERE'),col=[.85 .55 .12];label='Load inclusion sphere';end
+    if strcmpi(opts.systemApproxMode,'visual'),col=opts.systemApproxColor;end
     set(hh(j),'XData',reshape(xyz(1,:),meshSize),'YData',reshape(xyz(2,:),meshSize),'ZData',reshape(xyz(3,:),meshSize),'FaceColor',col,'Visible','on');
-    if gg(j).groundActive,g=' / G ON';else,g=' / G OFF';end
+    if strcmpi(opts.systemApproxMode,'visual'),g='';elseif gg(j).groundActive,g=' / G ON';else,g=' / G OFF';end
     cc=gg(j).center(:).';set(ll(j),'Position',cc+[sqrt(Q(1,1))+.05,0,0],'String',[label,g],'Color',col,'Visible','on');
     if ~opts.showLabels,set(ll(j),'Visible','off');end
+end
+end
+
+function gg=visual_geometry(p,pL,opts)
+% Display-only shapes, centered on the same positions as the rendered system.
+gg=struct('center',{},'Q',{},'type',{},'groundActive',{});
+a=p(:); b=pL(:); d=b-a; L=norm(d);
+if opts.showDroneSphere
+    gg(end+1)=struct('center',a,'Q',opts.droneSphereRadius^2*eye(3), ...
+        'type','DRONE_SPHERE','groundActive',false);
+end
+if opts.showCableEllipsoid && L>1e-10
+    e=d/L; r=opts.cableEllipsoidRadius; h=L/2;
+    S=r^2*(eye(3)-e*e.')+h^2*(e*e.');
+    gg(end+1)=struct('center',(a+b)/2,'Q',S, ...
+        'type','CABLE_ELLIPSOID','groundActive',false);
+end
+if opts.showLoadSphere
+    gg(end+1)=struct('center',b,'Q',opts.loadSphereRadius^2*eye(3), ...
+        'type','LOAD_SPHERE','groundActive',false);
 end
 end
