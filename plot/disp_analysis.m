@@ -84,6 +84,8 @@ function [RMSE_x, RMSE_y] = disp_rmse_theat(logger, phase, unit, t_range)
 % controller.result.theatx / theaty の 0 基準 RMSE [deg]
 %   unit   : ログ値の単位 "rad" or "deg"
 %   t_range: [開始 終了] [s] (空なら phase 区間すべて)
+% 記録がない点(NaN)や、フィールドがないログは、estimator.result.state.pT から
+%   theatx = atan2d(pT(1), -pT(3)),  theaty = atan2d(pT(2), -pT(3))  で作成する
 if nargin < 3, unit = "deg"; end
 if nargin < 4, t_range = []; end
 
@@ -97,6 +99,25 @@ for k = 1:n
 end
 if string(unit) == "rad"
     thx = rad2deg(thx);   thy = rad2deg(thy);
+end
+
+% 記録がないサンプル(NaN)や、フィールドがないログは、pT から atan2d で作る (単位は deg)
+nan_x = isnan(thx);   nan_y = isnan(thy);
+if any(nan_x | nan_y)
+    pT = nan(n,3);
+    er = logger.Data.agent(1).estimator.result;
+    for k = 1:min(n, numel(er))
+        if ~isempty(er{k}) && isfield(er{k}, 'state') ...
+                && isprop(er{k}.state, 'pT') && ~isempty(er{k}.state.pT)
+            pT(k,:) = er{k}.state.pT(:).';
+        end
+    end
+    ax_pT = atan2d(pT(:,1), -pT(:,3));
+    ay_pT = atan2d(pT(:,2), -pT(:,3));
+    thx(nan_x) = ax_pT(nan_x);
+    thy(nan_y) = ay_pT(nan_y);
+    fprintf(' (記録がない点を pT から作成: theatx %d / %d点, theaty %d / %d点)\n', ...
+        nnz(nan_x & isfinite(ax_pT)), nnz(nan_x), nnz(nan_y & isfinite(ay_pT)), nnz(nan_y));
 end
 
 % phase 区間(空回しの先頭4つは除く) と 時間区間 のマスク
