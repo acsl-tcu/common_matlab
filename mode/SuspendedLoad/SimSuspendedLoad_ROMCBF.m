@@ -1,6 +1,6 @@
 ts = 0; % initial time
 dt = 0.025; % sampling period
-te = 50; % termina time
+te = 150; % termina time
 time = TIME(ts,dt,te);
 in_prog_func = @(app) in_prog(app);
 logger = LOGGER(1, size(ts:dt:te, 2), 0, [],[]); % target, number, fExp, items, agent_items, option
@@ -23,7 +23,7 @@ initial_state.pL = initial_state.p + initial_state.pT*agent.parameter.cableL;
 initial_state.v = [0; 0; 0];
 % Note: set the model error after setting "plant"
 agent.plant = MODEL_CLASS(agent,Model_Suspended_Load(dt, initial_state,1,agent));%dt,initial,id,agent,modelName
-agent.parameter.set("loadmass",0.01);%0.0968);%0.968
+agent.parameter.set("loadmass",0.14);%0.0968);%0.968
 
 % Sim only: getData works after setting "plant"
 motive = Connector_Natnet_sim(dt, {{1,"p","q"},{1,"pL","pT"}}); % imitation of Motive camera (motion capture system)
@@ -48,7 +48,7 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF_SuspendedLoad
 
 agent.estimator.set_function_class("loadstate", SUSPENDED_LOAD_STATE_MANAGER(agent));
 L = agent.parameter.cableL;
-agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",5,"center",[0;0;1.5],"radius",[1,1,0]},6})); %円系軌道
+% agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",5,"center",[0;0;1.5],"radius",[1,1,0]},6})); %円系軌道
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_p2p_back_and_forth",{"p0",[0;0;3.0], "p1",[2;2;3.0], "t_go",3.0, "t_hold",3.0, "t_back",3.0},6})); %P2P
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_triangle",{"freq",9,"center",[0;0;1.5],"radius",[1,1,0]},6})); % triangle
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent, {"gen_ref_p2p_line", {"p0", [0;0;3.0], "p1", [0;15.0;3.0], "t_go", 15.0}, 6}));
@@ -60,11 +60,20 @@ agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{
 %     "t_acc", 3.0, ...             % 3秒かけて滑らかに加速
 %     "t_start", 2.0 ...            % 開始2秒後から移動開始
 %     }, 6}));
+%% ウェイポイントリファレンス
+flightRouteGenerator = "gen_wp_straight";
+flightNominalSpeed = 1.0;
+flightRouteParams = {"speed", flightNominalSpeed};
+wpRef = WAYPOINT_REFERENCE(agent, {char(flightRouteGenerator),flightRouteParams,6});
+% 公称軌道の時間進行を維持。ROM-CBFはHLC前段で参照を修正する。
+wpRef.adaptiveProgress = false;
+agent.reference.set_function_class("waypoint", wpRef);
 agent.reference.set_function_class("sload", SUSPENDED_LOAD_REF_ADJUST(agent));
 agent.reference.set_function_class("takeoff", TAKEOFF_REFERENCE(agent,"zd",3.0,"te",5));
 agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"zd",-L,"te",3)); % zd = -Lとするのがミソ：l移行時のrefは牽引物用なので
 
-agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
+romHLC=HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent));
+agent.controller.set_function_class("hlc_suspended",romHLC);
 
 %% ============================================================
 % 障害物・地面の定義
@@ -92,7 +101,7 @@ worldObstacles = DRONE_OBSTACLES( ...
 % ============================================================
 
 % 検知半径 [m]
-raSensorRadiusM = 5.0;
+raSensorRadiusM = 10.0;
 
 % センサ設定
 raSensorCfg = ra_sim_sensor_config(raSensorRadiusM);
@@ -109,8 +118,37 @@ agent.set_cha_allocation_for_all( ...
 agent.set_cha_allocation_for_all("estimator",["ekf","loadstate"]);
 agent.cha_allocation.a.reference =["takeoff","sload"]; % aも忘れずにセットする
 agent.cha_allocation.t.reference =["takeoff","sload"];
-agent.cha_allocation.f.reference =["timevarying","sload"];
+% agent.cha_allocation.f.reference =["timevarying","sload"];
+agent.cha_allocation.f.reference = ["waypoint","sload"];
 agent.cha_allocation.l.reference =["landing","sload"];
+% REV170: Sim検証では既定でROM-CBFによる参照修正を有効にする。
+% HLCの本体は変更せず、Flight時だけ前段クラスから既存HLCを1回呼ぶ。
+if ~exist('ROMCBF_enabled','var') || isempty(ROMCBF_enabled)
+    ROMCBF_enabled=true;
+end
+if ROMCBF_enabled
+    addpath(fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))),'model','substance','ROMCBF'));
+    if ~exist('ROMCBF_policy','var') || isempty(ROMCBF_policy)
+        if exist('ROMCBF_shadow_policy','var') && ~isempty(ROMCBF_shadow_policy)
+            ROMCBF_policy=ROMCBF_shadow_policy; % 旧版との互換性
+        else
+            % REV169独立試験の仮定値。実EKF誤差の保証値ではない。
+            % 機体値・制限・ゲイン・形状は実行時の既存クラスから取得。
+            ROMCBF_policy=struct('mmin',0.001,'utilization',0.8,'massRate',0.255, ...
+                'epsX',[0.002;0.004;0.002;0.004;0.002;0.004], ...
+                'geometryOptions',struct());
+        end
+    end
+    if ~exist('ROMCBF_pythonExe','var') || isempty(ROMCBF_pythonExe)
+        ROMCBF_pythonExe='python';
+    end
+    romPre=ROMCBF_SIM_PRE_HLC(agent,romHLC,ROMCBF_policy,[],ROMCBF_pythonExe);
+    agent.controller.set_function_class("romcbf_pre",romPre);
+    agent.set_cha_allocation_for_all("controller","hlc_suspended");
+    agent.cha_allocation.f.controller="romcbf_pre";
+    % 初期認証は制御ループの外で一度だけ実行。
+    romPre.prepare();
+end
 
 % 障害物情報を動画描画へ渡す
 post_func = @(app) post(app, worldObstacles, raSensorRadiusM);
@@ -188,4 +226,11 @@ else
 end
 u = agent(idx).controller.result.input;
 v = sprintf("%c %.3f : R [%7.3f,%7.3f,%7.3f] : P [%7.3f,%7.3f,%7.3f] : U [%7.3f,%7.3f,%7.3f,%7.3f] : mL %7.3f",agent(idx).cha, time.t, xd(1:3)', p', u', mL);
+% 認証種別と実HLC入力一致を表示。status=8は1周期認証のみ。
+cr=agent(idx).controller.result;
+if isstruct(cr) && isfield(cr,'romcbf')
+    d=cr.romcbf;
+    v=sprintf('%s : CBF %d applied=%d matched=%d joint=%d reset=%d', ...
+        v,d.status,d.applied,d.inputMatched,d.jointClosed,d.massReset);
+end
 end
