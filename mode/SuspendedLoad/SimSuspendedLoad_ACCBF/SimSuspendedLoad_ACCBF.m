@@ -13,6 +13,8 @@ logger.Data.Obstacles = Obstacles;
 logger.Data.ObstacleDrawMode = ObstacleDrawMode;
 ObstacleSensorConfig = OBSTACLE_SENSOR_CONFIG();
 logger.Data.ObstacleSensorConfig = ObstacleSensorConfig;
+SystemGeometryConfig = SYSTEM_GEOMETRY_CONFIG();
+logger.Data.SystemGeometryConfig = SystemGeometryConfig;
 logger.display_func = @(agent, time) build_display_vector(agent, time);
 logger.display_on = true;
 fprintf("表示物\nref:[px, py, pz]  est:[px, py, pz]  U:[T, tx, ty, tz]  mL\n\n");
@@ -57,6 +59,7 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF_SuspendedLoad
     ["p", "q","pL","pT"])));%expの流用 質量推定有
 
 agent.estimator.set_function_class("loadstate", SUSPENDED_LOAD_STATE_MANAGER(agent));
+agent.estimator.set_function_class("system_geometry", SYSTEM_GEOMETRY(agent, SystemGeometryConfig));
 L = agent.parameter.cableL;
 agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_saddle",{"freq",5,"center",[0;0;1.5],"radius",[1,1,0]},6})); %円系軌道
 % agent.reference.set_function_class("timevarying", TIME_VARYING_REFERENCE(agent,{"gen_ref_p2p_back_and_forth",{"p0",[0;0;3.0], "p1",[2;2;3.0], "t_go",3.0, "t_hold",3.0, "t_back",3.0},6})); %P2P
@@ -77,7 +80,7 @@ agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"z
 agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
 
 agent.set_cha_allocation_for_all("sensor",["motive","obstacle_sensor"]);
-agent.set_cha_allocation_for_all("estimator",["ekf","loadstate"]);
+agent.set_cha_allocation_for_all("estimator",["ekf","loadstate","system_geometry"]);
 agent.cha_allocation.a.reference =["takeoff","sload"]; % aも忘れずにセットする
 agent.cha_allocation.t.reference =["takeoff","sload"];
 agent.cha_allocation.f.reference =["timevarying","sload"];
