@@ -5,6 +5,12 @@ time = TIME(ts,dt,te);
 in_prog_func = @(app) in_prog(app);
 post_func = @(app) post(app);
 logger = LOGGER(1, size(ts:dt:te, 2), 0, [],[]); % target, number, fExp, items, agent_items, option
+% 障害物配置（初期化時のみ生成・ログ保存）
+ObstacleLayout = 'a';
+ObstacleDrawMode = 'both'; % real / sphere / both / none
+Obstacles = OBSTACLE_LOAD(ObstacleLayout);
+logger.Data.Obstacles = Obstacles;
+logger.Data.ObstacleDrawMode = ObstacleDrawMode;
 logger.display_func = @(agent, time) build_display_vector(agent, time);
 logger.display_on = true;
 fprintf("表示物\nref:[px, py, pz]  est:[px, py, pz]  U:[T, tx, ty, tz]  mL\n\n");
@@ -100,10 +106,11 @@ if app.logger.k <= 1
     return
 end
 
-mov = DRAW_SUSPENDED_LOAD(app.logger, ...
+mov = DRAW_SUSPENDED_LOAD_OBSTACLES(app.logger, ...
     "target", 1, ...
     "self", app.agent(1));
-mov.animation(app.logger,"target", 1,"self", app.agent(1));%表示だけ用
+mov.animation(app.logger,"target", 1,"self", app.agent(1), ...
+    "lims", [mov.ax.XLim;mov.ax.YLim;mov.ax.ZLim]);%表示だけ用
 
 % mov.animation(app.logger,"target", 1,"self", app.agent(1),"mp4", true, "pause", 0);%mp4保存用
 
