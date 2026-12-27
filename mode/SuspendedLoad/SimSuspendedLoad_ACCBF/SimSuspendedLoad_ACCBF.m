@@ -11,6 +11,8 @@ ObstacleDrawMode = 'both'; % real / sphere / both / none
 Obstacles = OBSTACLE_LOAD(ObstacleLayout);
 logger.Data.Obstacles = Obstacles;
 logger.Data.ObstacleDrawMode = ObstacleDrawMode;
+ObstacleSensorConfig = OBSTACLE_SENSOR_CONFIG();
+logger.Data.ObstacleSensorConfig = ObstacleSensorConfig;
 logger.display_func = @(agent, time) build_display_vector(agent, time);
 logger.display_on = true;
 fprintf("表示物\nref:[px, py, pz]  est:[px, py, pz]  U:[T, tx, ty, tz]  mL\n\n");
@@ -40,6 +42,7 @@ motive.getData(agent);
 %%% drone setting  %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 agent.sensor.set_function_class("motive", MOTIVE(agent, motive,"output_func",@motive_output,"rigid_id",[1,2],"state_list",{["p","q"],"p"}));
+agent.sensor.set_function_class("obstacle_sensor", OBSTACLE_SENSOR(agent, Obstacles, ObstacleSensorConfig));
 function y = motive_output(obj,data)
 % Motiveの生データから、機体姿勢と吊り荷位置・ケーブル方向を整理する。
 % 出力は推定器の入力として [p; euler; pL; pT] の形に整形する。
@@ -73,7 +76,7 @@ agent.reference.set_function_class("landing", LANDING_REFERENCE(agent,"dt",dt,"z
 
 agent.controller.set_function_class("hlc_suspended", HLC_SUSPENDED_LOAD(agent,Controller_HL_Suspended_Load(dt,agent)));
 
-agent.set_cha_allocation_for_all("sensor","motive");
+agent.set_cha_allocation_for_all("sensor",["motive","obstacle_sensor"]);
 agent.set_cha_allocation_for_all("estimator",["ekf","loadstate"]);
 agent.cha_allocation.a.reference =["takeoff","sload"]; % aも忘れずにセットする
 agent.cha_allocation.t.reference =["takeoff","sload"];
