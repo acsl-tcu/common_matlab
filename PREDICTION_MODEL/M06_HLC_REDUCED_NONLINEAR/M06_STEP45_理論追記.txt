@@ -1,8 +1,0 @@
-STEP45: 接平面逆写像の証明とMATLAB実装の統一
-Pq=I-qq^T, Pb=I-bb^T, B=I-bq^T/(q^Tb), C=I-qe3^T/qz.
-任意の水平ベクトル h に対し C Pq h=h (Cq=0, Ch=h)。
-任意の q に直交する v に対し B Pb v=v (Bb=0, Bv=v)。
-したがって Dxy=-alpha*f/(mL) [C B Pb]xy の接平面逆は -mL/(alpha*f) Pb Pq [eta;0]。ここで mL は機体質量と索長の積。
-単位方向、正則条件 qz != 0, q^Tb != 0, alpha*f != 0 を使用する。
-MATLAB版をMEXと同じ解析逆写像へ変更。通常呼出しではrcondを計算しない。
-元Vs/V2_alpha2の一般恒等式は未証明。STEP43有限点厳密比較は一般証明ではない。

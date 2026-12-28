@@ -1,4 +1,0 @@
-M01 機体加速度入力
-関数: MODEL_UAV_ACCELERATION
-x=[pQ;vQ;q;w]。u=aQ。qdot=w, wdot=−|w|²q+Pq(g0−u)/L。T=mL(qᵀ(g0−u)+L|w|²)。F=mQ(u−g0)−Tq。
-共通: z上向き、g0=[0;0;−g]、Pq=I−qqᵀ。正質量・正索長、単位索方向、接線速度、張力正。pは既存21成分設定。参照は4×7列優先（xyz,yawの0〜6階）。出力y: pQ,vQ,aQ,pL,vL,aL,q,dq,F,Tension。

@@ -1,8 +1,0 @@
-統合試験版 STEP44。SimSuspendedLoad_ACCBF.m と同じ階層に SYSTEM_MODELS を配置する候補。まず試験用コピーで確認すること。既存mainGUIのパス設定を使用。addpathなし。旧PREDICTION_MODELの削除不要。
-BUILD_SYSTEM_MODELS_MEX
-TEST_SYSTEM_MODELS
-[dx,y]=SYSTEM_MODEL(mode,x,u,p,K) % MATLAB
-[dx,y]=SYSTEM_MODEL_MEX(mode,x,u,p,K) % MEX
-M05入力は struct('ref',r,'Fperp',Fperp)。他は既存各モデルの入力。出力は共通構造体。試験は保存なし。
-M06の一般生成式等価性はVsとV2_alpha2が未証明。STEP43の有限有理数比較は成功。実装の通常実行に記号演算不要。
-統合版のMATLAB実行は未確認。個別MEXの検証結果と区別する。

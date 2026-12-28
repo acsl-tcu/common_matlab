@@ -1,4 +1,0 @@
-M05 HLC接線推力入力
-関数: MODEL_HLC_TANGENTIAL_FORCE
-x=M02。u.ref=参照、u.Fperp=接線推力候補。az=r_z(2)+F1 e_z。A=(mQ+mL)(az+g)/qz+mQ L|w|²。F=Pq Fperp+Aq。qz非零。参照単独では閉じない。
-共通: z上向き、g0=[0;0;−g]、Pq=I−qqᵀ。正質量・正索長、単位索方向、接線速度、張力正。pは既存21成分設定。参照は4×7列優先（xyz,yawの0〜6階）。出力y: pQ,vQ,aQ,pL,vL,aL,q,dq,F,Tension。
