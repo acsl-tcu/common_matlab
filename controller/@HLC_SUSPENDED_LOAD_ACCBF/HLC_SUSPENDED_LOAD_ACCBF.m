@@ -4,13 +4,24 @@ properties
     self
     result
     param
+    CBFMode = 'OFF'
+    CBFSpheres = []
+    CBFGeometry = []
+    CBFFailureReported = false
 end
 
 methods
 
-    function obj = HLC_SUSPENDED_LOAD_ACCBF(self, param)
+    function obj = HLC_SUSPENDED_LOAD_ACCBF(self, param, mode, spheres, geometry)
         obj.self = self;
         obj.param = param;
+        if nargin >= 3
+            obj.CBFMode = validatestring(mode,{'OFF','M00','M01','M02','M03','M04','M05','M06'});
+            if ~strcmp(obj.CBFMode,'OFF')
+                obj.CBFSpheres = spheres;
+                obj.CBFGeometry = geometry;
+            end
+        end
 
     end
 
@@ -51,6 +62,40 @@ methods
         xd(4) = -deltaYaw(3) + yaw; % yaw打ち消しと誤差をyawの目標角に入れる．
         %目標値の格納
         xd = [xd; zeros(28 - size(xd, 1), 1)];
+        % CBFは通常飛行のみ。失敗時は公称参照を維持し診断を残す（安全保証なし）。
+        tc = tic;
+        cbf = struct('Accepted',false,'Status','off','MinResidual',NaN,'Time',0);
+        if ~strcmp(obj.CBFMode,'OFF') && strcmp(char(obj.self.cha),'f')
+            try
+                ids = obj.self.sensor.obstacle_sensor.result.obstacleSphereIDs;
+                if isempty(ids)
+                    cbf.Status = 'no_obstacles'; cbf.Accepted = true;
+                else
+                    o = struct('Center',obj.CBFSpheres.Center(ids,:),'Radius',obj.CBFSpheres.Radius(ids));
+                    z = [model.state.p(:);model.state.q(:);model.state.v(:);model.state.w(:);pL(:);model.state.vL(:);pT(:);model.state.wL(:)];
+                    pH = obj.self.parameter.get();
+                    p = pH; p(20) = obj.self.plant.param(20);
+                    mode = str2double(obj.CBFMode(2:end));
+                    [rt,cbf] = SAFETY_HLC_BRIDGE(mode,z,xd,p,Param,obj.CBFGeometry,o,@(~,r,~,~)obj.raw_cbf(x,r,P,Param),pH);
+                    if cbf.Accepted, xd = rt; end
+                end
+            catch ME
+                cbf.Status = 'exception'; cbf.Accepted = false; cbf.Message = ME.message;
+            end
+            if strcmp(cbf.Status,'applied_unverified') && ~obj.CBFFailureReported
+                fprintf('CBF %s: corrected reference applied; instantaneous residual %.6g (not certified).\n',obj.CBFMode,cbf.MinResidual);
+                obj.CBFFailureReported = true;
+            elseif ~cbf.Accepted && ~obj.CBFFailureReported
+                warning('ACCBF:Rejected','CBF %s: %s. 公称参照を使用（安全保証なし）。',obj.CBFMode,cbf.Status);
+                obj.CBFFailureReported = true;
+            elseif cbf.Accepted && ~strcmp(cbf.Status,'applied_unverified')
+                obj.CBFFailureReported = false;
+            end
+        elseif ~strcmp(obj.CBFMode,'OFF')
+            cbf.Status = 'nonflight';
+        end
+        obj.result.cbf = cbf;
+        obj.result.cbfTime = toc(tc);
         tic
         % 階層型線形化による入力計算
         % 仮想入力のゲイン
@@ -81,6 +126,17 @@ methods
         obj.result.x = x;
         result = obj.result;
 
+    end
+
+    function raw = raw_cbf(obj,x,r,P,K)
+        % 同じ生成関数を飽和前評価に使用。状態とパラメータは周期内固定。
+        r = r(:).';
+        vf = obj.Vfd_SuspendedLoadxyDst(K.dt,x,r,K.F1);
+        vs = obj.Vs_SuspendedLoadxyDst(x,r,vf,P,K.F2,K.F3,K.F4);
+        uf = obj.Uf_SuspendedLoadxyDst(x,r,vf,P);
+        B = obj.Beta2_SuspendedLoadxyDst(x,r,vf,P);
+        a = obj.V2_alpha2_SuspendedLoadxyDst(x,r,vf,vs',P);
+        raw = [uf(1);B\a];
     end
 
     function show(obj)

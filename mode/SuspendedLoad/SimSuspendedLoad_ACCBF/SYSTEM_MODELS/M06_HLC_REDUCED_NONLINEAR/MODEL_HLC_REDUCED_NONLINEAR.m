@@ -16,7 +16,7 @@ assert(q(3)~=0 && q'*b~=0 && z(1)*f0~=0 && all(isfinite(M(:))),'形式微分の�
 % 接平面の逆写像。MEXと同じ解析式。
 acc=rad-(m*L*q(3)/(z(1)*f0))*P*(eye(3)-q*q')*[eta;0];
 f=f0;[d,y]=SYSTEM_MODEL_TRANSLATIONAL_DYNAMICS(2,x(1:12),f*b,p);dx=[d;w;acc];
-if nargout>2,info=struct('rcond',rcond(M),'vs',vs,'f',f,'inverseResidual',norm(M*(acc-rad)-[eta;0],inf));end
+if nargout>2,info=struct('rcond',rcond(M),'vs',vs,'f',f,'HorizontalJets',J,'inverseResidual',norm(M*(acc-rad)-[eta;0],inf));end
 
  function [f0,al]=jets(acc)
   Q=zeros(3,5);Q(:,1)=q;Q(:,2)=x(10:12);B=[b,w,acc/2];F=zeros(1,3);al=zeros(3,5);

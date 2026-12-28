@@ -1,0 +1,4 @@
+第一段階：共通幾何と公称2階CBF残差、順変換入口のみ。各方式フォルダは配置先。逆変換はM04/M06恒等変換のみ。その他は未実装を返す。QP・HLC・Sim接続なし。既存mainGUIのパス設定で使用。TEST_SAFETY_CONSTRAINTS(1000) は保存なし。MATLAB未実行。
+
+STEP2: TEST_SAFETY_M01_M02(1000) を実行（保存なし）。
+[A,b,h,dh,C,d]=SAFETY_M01_CONSTRAINT(x,p,c,o,gamma) または SAFETY_M02_CONSTRAINT。A*u>=b、ddh=C*u+d。係数抽出はアフィン写像の基底評価であり差分近似ではない。逆変換は現姿勢で実現できる正推力のみ、鉛直目標加速度を変更し再評価する。任意方向への姿勢追従変換は未設計。QP未実装。
