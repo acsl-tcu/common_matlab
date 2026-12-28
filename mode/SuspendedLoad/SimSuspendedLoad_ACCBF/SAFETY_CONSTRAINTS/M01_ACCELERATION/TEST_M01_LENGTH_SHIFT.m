@@ -1,0 +1,116 @@
+function results=TEST_M01_LENGTH_SHIFT()
+% 独立比較。既存制御・幾何設定を変更しない。保存なし。
+c=SYSTEM_GEOMETRY_CONFIG();c.CableNumSpheres=1;
+sensor=OBSTACLE_SENSOR_CONFIG();
+Ls=[.5 1 2 3 4]; C={};
+for Ltest=Ls
+ for layout=0:3
+  D=[0 .05 .025*Ltest .10 .05*Ltest];
+  names={'base','fixed05','ratio025','fixed10','ratio05'};
+  for j=1:numel(D)
+   C(end+1,:)={sprintf('L%g_layout%d_%s',Ltest,layout,names{j}),D(j),layout,Ltest,names{j}};
+  end
+ end
+end
+results=struct([]);
+for i=1:size(C,1)
+ R=run(C{i,:});results=[results;R]; %#ok<AGROW>
+ fprintf('%s status=%s t=%.3f gap=%.6g physicalGap=%.6g maxAccel=%.6g minTension=%.6g firstActive=%.3f arctanRowError=%.3g\n',R.Name,R.Status,R.t(end),min(R.gap,[],'omitnan'),min(R.physicalGap,[],'omitnan'),max(R.acc,[],'omitnan'),min(R.tension,[],'omitnan'),R.FirstActive,R.RowError);
+end
+% 索長ごとに最大加速度と到達率を表示（保存なし）。
+figure('Name','STEP28 length comparison');tiledlayout(2,2);
+for layout=0:3
+ ax=nexttile;hold(ax,'on');grid(ax,'on');title(ax,sprintf('Layout %d: successful runs',layout));xlabel(ax,'Cable length (m)');ylabel(ax,'Max acceleration (m/s^2)');
+ for j=1:numel(names)
+  vals=nan(size(Ls));
+  for k=1:numel(Ls)
+   idx=find([results.Layout]==layout & [results.Length]==Ls(k) & strcmp({results.Method},names{j}),1);
+   if strcmp(results(idx).Status,'route_end'),vals(k)=max(results(idx).acc,[],'omitnan');end
+  end
+  plot(ax,Ls,vals,'-o','DisplayName',names{j});
+ end
+ legend(ax,'Location','best');
+end
+ function R=run(name,delta,layout,Ltest,method)
+  exponential=false;withTension=false;refmode=0;H=.025;
+  p0=DRONE_PARAM_SUSPENDED_LOAD("DIATONE");p0.set("loadmass",.14);p0.set("cableL",Ltest);pp=p0.get();L=pp(21);
+  start=[0;0;1+L];ss=SYSTEM_GEOMETRY_SPHERES(start,start-[0;0;L],c);lam=(start(3)-ss.Center(:,3))/L;rad=ss.Radius(:);l=lam;r=rad;g=[0;0;-pp(9)];gamma=2;v=.2; Tmin=.01;
+  assert(delta<L);l(end)=1-delta/L;r(end)=rad(end)+delta;
+  x=[start;0;0;v;0;0;-1;zeros(3,1)];O=[-.3,0,15];rr=1;duration=110; direction=[0;0;1]; distance=17;
+  if layout==1 || layout==2, direction=[0;1;0]; O=[-.3,5,2]; distance=10;duration=70;end
+  if layout==2,O=[-1.2,5,2];end
+  if layout==3,direction=[1;0;0];O=[2.5,0,1];distance=5;duration=40;end
+  % 障害物の相対高さを維持。上昇は機体基準、水平は索中点基準、真横は吊荷基準。
+  if layout==0,O(3)=start(3)+12;elseif layout==1 || layout==2,O(3)=1+L/2;end
+  fprintf('%s lambda=%s radius=%s obstacle=%s\n',name,mat2str(l'),mat2str(r'),mat2str(O));
+  x(4:6)=v*direction;
+  N=ceil(duration/H)+1;P=nan(N,3);PL=P;U=P;U0=P;T=nan(N,1);G=T;PG=T;TN=T;AC=T;E=T;K=T;REF=P;VR=P;Q=P;DQ=P;VN=P;VT=P;AN=P;AT=P;PS=nan(N,numel(l));AUTH=PS;RES=PS;VN=PS;VT=PS;AN=PS;AT=PS;firstPsi=NaN;first=NaN;err=NaN;minPsi=inf;status='timeout';
+  for k=1:N
+   t=(k-1)*H;T(k)=t;P(k,:)=x(1:3)';PL(k,:)=(x(1:3)+L*x(7:9))';[G(k),PG(k)]=gaps(x);
+   
+   if G(k)<=0,status='sphere_overlap';break;end
+   if PG(k)<=0,status='physical_overlap';break;end
+   ref=start+direction*min(v*t,distance);vr=direction*v*(v*t<distance);done=direction'*(x(1:3)-start)>=distance-.1 && direction'*(x(1:3)+L*x(7:9)-start)>=direction'*(O'-start)+rr+max(rad);
+   if done,status='route_end';break;end
+   ep=ref-x(1:3);if refmode==1,ep=zeros(3,1);elseif refmode==2,ep=direction*(direction'*ep);end
+   u0=.8*ep+1.3*(vr-x(4:6));U0(k,:)=u0';REF(k,:)=ref';VR(k,:)=vr';Q(k,:)=x(7:9)';DQ(k,:)=x(10:12)';
+   for jj=1:numel(l),d=x(1:3)+l(jj)*L*x(7:9)-O';vv=x(4:6)+l(jj)*L*x(10:12);nn=d/norm(d);VN(k,jj)=nn'*vv;VT(k,jj)=norm(vv-nn*(nn'*vv));PS(k,jj)=d'*vv+gamma*(d'*d-(r(jj)+rr)^2)/2;end
+   if exponential && any(PS(k,:)<0) && isnan(firstPsi),firstPsi=t;fprintf('%s first negative psi t=%.6f values=%s\n',name,t,mat2str(PS(k,:),8));end
+   ids=find(sum((O-x(1:3)').^2,2)<=(sensor.Radius+rr).^2);
+   [A,b]=rows(x,ids);kap=NaN;if ~isempty(A),AUTH(k,:)=vecnorm(A,2,2)';end
+   % 固定索長の切替境界では既存関数との照合のみ省略。独立CBF行は通常通り使用。
+   if delta==0 && ~exponential && ~isempty(ids) && abs(L-c.DroneRadius-c.LoadRadius)>1e-12
+    obs=struct('Center',O(ids,:),'Radius',rr(ids));[aa,bb]=SAFETY_AFFINE_SECOND_ORDER(1,x,pp,c,obs,gamma);err=max([err;abs(A(:)-aa(:));abs(b-bb)],[],'omitnan');
+   end
+   if withTension,q=x(7:9);dq=x(10:12);A=[A;-q'];b=[b;Tmin/pp(20)-q'*g-L*(dq'*dq)];end
+   [u,ok,reason]=project3(A,b,u0);
+   if ~ok,status=reason;E(k)=min(A*u0-b);fprintf('  %s failed rows [A b nominalResidual]:\n',name);disp([A,b,A*u0-b]);fprintf('q=%s dq=%s rowNorm=%s\n',mat2str(x(7:9)',16),mat2str(x(10:12)',16),mat2str(vecnorm(A,2,2)',16));break;end
+   U(k,:)=u';if ~isempty(A),RES(k,:)=(A*u-b)';end;AC(k)=norm(u);K(k)=kap;if ~isempty(A),E(k)=min(A*u-b);end
+   if isnan(first)&&norm(u-u0)>1e-8,first=t;end
+   [~,y]=SYSTEM_MODEL(1,x,u,pp);q=x(7:9);dq=x(10:12);Pq=eye(3)-q*q';for jj=1:numel(l),d=x(1:3)+l(jj)*L*q-O';nn=d/norm(d);aa=(eye(3)-l(jj)*Pq)*u+l(jj)*(Pq*g-L*(dq'*dq)*q);AN(k,jj)=nn'*aa;AT(k,jj)=norm(aa-nn*(nn'*aa));end;TN(k)=y.Tension;if TN(k)<=0,status='nonpositive_tension';break;end
+   dt=H/5;
+   for j=1:5
+    f=@(z) SYSTEM_MODEL(1,z,u,pp);a=f(x);bb=f(x+dt*a/2);cc=f(x+dt*bb/2);dd=f(x+dt*cc);x=x+dt*(a+2*bb+2*cc+dd)/6;q=x(7:9);q=q/norm(q);x(7:9)=q;x(10:12)=x(10:12)-q*(q'*x(10:12));
+    [gg,pg]=gaps(x);G(k)=min(G(k),gg);PG(k)=min(PG(k),pg);[~,y]=SYSTEM_MODEL(1,x,u,pp);TN(k)=min(TN(k),y.Tension);
+    if gg<=0,status='sphere_overlap_substep';break;end
+    if pg<=0,status='physical_overlap_substep';break;end
+    
+    if TN(k)<=0,status='nonpositive_tension_substep';break;end
+   end
+   if ~strcmp(status,'timeout'),break;end
+  end
+  R=struct('Name',name,'Length',L,'Method',method,'Delta',delta,'Layout',layout,'Status',status,'t',T(1:k),'pQ',P(1:k,:),'pL',PL(1:k,:),'gap',G(1:k),'physicalGap',PG(1:k),'acc',AC(1:k),'tension',TN(1:k),'residual',E(1:k),'u0',U0(1:k,:),'u',U(1:k,:),'kappa',K(1:k),'FirstActive',first,'RowError',err,'MinPsi',minPsi,'FirstPsi',firstPsi,'ref',REF(1:k,:),'vr',VR(1:k,:),'q',Q(1:k,:),'dq',DQ(1:k,:),'normalV',VN(1:k,:),'tangentV',VT(1:k,:),'normalA',AN(1:k,:),'tangentA',AT(1:k,:),'psi',PS(1:k,:),'authority',AUTH(1:k,:),'rowResidual',RES(1:k,:),'obstacle',O);
+  fprintf('  physical overlap observed=%d (diagnostic only)\n',any(PG(1:k)<=0));
+  function [A,b]=rows(z,ids)
+   q=z(7:9);dq=z(10:12);Pq=eye(3)-q*q';A=zeros(numel(l)*numel(ids),3);b=zeros(size(A,1),1);n=0;
+   for ii=ids(:)',for jj=1:numel(l),n=n+1;d=z(1:3)+l(jj)*L*q-O(ii,:)';vel=z(4:6)+l(jj)*L*dq;h=(d'*d-(r(jj)+rr(ii))^2)/2;dh=d'*vel;if exponential,minPsi=min(minPsi,dh+gamma*h);end;B=eye(3)-l(jj)*Pq;dr=l(jj)*(Pq*g-L*(dq'*dq)*q);if exponential
+    A(n,:)=d'*B;b(n)=-(vel'*vel+d'*dr)-2*gamma*dh-gamma^2*h;
+   else
+    w=h/(1+dh^2);A(n,:)=w*d'*B;b(n)=-w*(vel'*vel+d'*dr)-(atan(dh)+pi/2)*(dh+gamma*h);
+   end;end,end
+  end
+  function [a,b]=gaps(z)
+   a=inf;b=inf;ss=SYSTEM_GEOMETRY_SPHERES(z(1:3),z(1:3)+L*z(7:9),c);
+   for ii=1:numel(rr),a=min([a;vecnorm(z(1:3)'+l*L*z(7:9)'-O(ii,:),2,2)-r-rr(ii)]);b=min([b;vecnorm(ss.Center-O(ii,:),2,2)-ss.Radius(:)-rr(ii)]);end
+  end
+ end
+end
+
+function [u,ok,reason]=project3(A,b,u0)
+% 独立3次元QP検証。最大3行の活性集合を列挙。
+u=[];ok=false;reason='independent_qp_failed';best=inf;if isempty(b),u=u0;ok=true;return;end; A0=A;b0=b;scale=vecnorm(A,2,2);
+tol=1e-12;
+if any(scale<=tol & b>1e-10),reason='near_zero_authority';return;end
+keep=scale>tol;A=A(keep,:)./scale(keep);b=b(keep)./scale(keep);n=size(A,1);
+if all(A*u0>=b-1e-9)&&all(A0*u0>=b0-1e-8),u=u0;ok=true;return;end
+for k=1:min(3,n)
+ I=nchoosek(1:n,k);
+ for j=1:size(I,1)
+  M=A(I(j,:),:);if rank(M)<k,continue;end
+  d=lsqminnorm(M,b(I(j,:))-M*u0);v=u0+d;
+  if all(isfinite(v))&&all(A*v>=b-1e-9)&&all(A0*v>=b0-1e-8)&&norm(d)^2<best
+   best=norm(d)^2;u=v;ok=true;
+  end
+ end
+end
+end

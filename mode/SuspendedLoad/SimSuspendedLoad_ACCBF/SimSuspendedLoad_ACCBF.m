@@ -16,7 +16,7 @@ ObstacleLayout = 'a';
 % M04: 階層線形化モデル
 % M05: 目標値・接平面力モデル
 % M06: 目標値入力・推力方向モデル
-CBFMode = 'M05';
+CBFMode = 'M01';
 CBFMode = validatestring(CBFMode,{'OFF','M00','M01','M02','M03','M04','M05','M06'});
 logger.Data.CBFMode = CBFMode;
 ObstacleDrawMode = 'both'; % real / sphere / both / none
@@ -87,7 +87,7 @@ L = agent.parameter.cableL;
 %     }, 6}));
 %ウェイポイントリファレンス
 flightRouteGenerator = "gen_wp_straight";
-flightNominalSpeed = 1.0;
+flightNominalSpeed = 0.2;
 flightRouteParams = {"speed", flightNominalSpeed};
 
 agent.reference.set_function_class("waypoint", ...

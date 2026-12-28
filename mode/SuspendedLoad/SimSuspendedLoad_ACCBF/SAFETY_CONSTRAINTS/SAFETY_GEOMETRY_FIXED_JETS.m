@@ -1,7 +1,7 @@
 function [H,pair]=SAFETY_GEOMETRY_FIXED_JETS(P,Q,L,c,o)
 % 固定索長の被覆球。H(:,k+1)は安全関数のk階微分。
-s=SYSTEM_GEOMETRY_SPHERES(P(:,1),P(:,1)+L*Q(:,1),c);R=s.Radius(:);N=numel(R);lambda=[0;1];
-if N>2,t=((1:N-2)'-.5)/(N-2);lambda=[0;(c.DroneRadius+t*(L-c.DroneRadius-c.LoadRadius))/L;1];end
+assert(L>0,'CBFには正の索長が必要');
+[s,R]=SYSTEM_GEOMETRY_LAYOUT(L,c); N=numel(R); lambda=s/L;
 [J,I]=ndgrid(1:N,1:numel(o.Radius));pair=[J(:),I(:)];H=zeros(numel(J),5);
 % MEXは明示的に有効化する。MATLAB版も比較用に保持。
 if isfield(c,'UseSafetyMex') && c.UseSafetyMex

@@ -12,5 +12,6 @@ if mode==4
     x4=[J.HorizontalJets(:);z(15);z(18)];
 end
 % 暫定ゲイン1、単位重み。実入力上下限は追加しない。
-[r,I]=SAFETY_CONTROL_STEP(mode,z,r0,p,K,c,o,1,[],rawHLC,x4,pH);
+gamma = 2;
+[r,I]=SAFETY_CONTROL_STEP(mode,z,r0,p,K,c,o,gamma,[],rawHLC,x4,pH);
 end
