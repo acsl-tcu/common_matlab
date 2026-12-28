@@ -1,0 +1,4 @@
+#include "mex.h"
+#include "PM_FULL_GENERATED_CORE.hpp"
+static const double* check(const mxArray* a,size_t n){if(!mxIsDouble(a)||mxIsComplex(a)||mxIsSparse(a)||mxGetNumberOfElements(a)!=n)mexErrMsgIdAndTxt("model:shape","Invalid input");const double* v=mxGetPr(a);for(size_t i=0;i<n;++i)if(!std::isfinite(v[i]))mexErrMsgIdAndTxt("model:finite","Nonfinite input");return v;}
+void mexFunction(int nl,mxArray** out,int nr,const mxArray** in){if(nr!=3||nl!=2)mexErrMsgIdAndTxt("model:args","[dx,y]=PM_FULL_MODEL_MEX(x,u,p)");const double*x=check(in[0],24),*u=check(in[1],4),*p=check(in[2],21);if(p[0]<=0||p[19]<=0||p[20]<=0||p[5]<=0||p[6]<=0||p[7]<=0)mexErrMsgIdAndTxt("model:domain","Invalid parameters");out[0]=mxCreateDoubleMatrix(24,1,mxREAL);out[1]=mxCreateDoubleMatrix(24,1,mxREAL);double*d=mxGetPr(out[0]),*y=mxGetPr(out[1]);pm_full_generated(x,u,p,d);const int ix[]={0,6,6,12,15,15,18,18};for(int j=0;j<8;++j)for(int k=0;k<3;++k)y[3*j+k]=(j==2||j==5||j==7?d:x)[ix[j]+k];}

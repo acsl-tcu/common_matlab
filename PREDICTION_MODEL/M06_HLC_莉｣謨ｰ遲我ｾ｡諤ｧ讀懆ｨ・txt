@@ -1,0 +1,11 @@
+M06: 瞬時射影の代数等価性（証明範囲）
+q,b は単位ベクトル、w=qdot、v=bdot。索軸スピンはゼロ、外乱ゼロ。
+元の生成式 Beta2 は慣性 jx,jy,jz と四元数を含む。V2_alpha2 はさらに機体角速度、鉛直生成列の0〜4階を含む。Vs は水平位置の0〜5階と鉛直生成列の0〜3階に対応する構造を持つ。ただし変数依存だけでは生成式の恒等式の証明にならない。
+Rdot=R hat(omega), b=R e3, bdot=R(omega×e3)。
+bddot=R[(J^-1(tau-omega×J omega))×e3+omega×(omega×e3)] = c_b+G_b tau。
+G_b=-R hat(e3) J^-1, c_b=R[(-J^-1(omega×J omega))×e3+omega×(omega×e3)]。
+rank G_b=2, image G_b=b^perp。b^T c_b=-|bdot|²。
+M06の水平形式微分を H6=h0+Dxy (bddot+|bdot|²b) とおく。DxyはSTEP30の解析係数。
+元のBeta2の水平2行が Dxy G_b、元のV2_alpha2の水平2行が r6+Vs_xy-h0-Dxy(c_b+|bdot|²b)、かつVs_xyがM06の形式微分0〜5階によるフィードバックと一致すれば、元のトルク解を代入して M06 の接線方向加速度が一意に決まる。yaw行はその解を変更できない。これにより軸回り姿勢・スピン非依存性が従う。
+正則性は qz !=0, q^T b !=0, alpha*f !=0 による。元の3×3 Beta2の正則性も必要。元のyawチャートの特異点は消滅したとは主張しない。
+残る作業: 生成済みBeta2, V2_alpha2, Vsの上記3恒等式を実際に代数照合すること。現時点では条件付き証明であり一般等価性完成ではない。25ms ZOH、飽和、EKF誤差の等価性も主張しない。
