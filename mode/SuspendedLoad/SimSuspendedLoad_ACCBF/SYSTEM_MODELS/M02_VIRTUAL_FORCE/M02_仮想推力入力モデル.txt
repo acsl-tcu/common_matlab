@@ -1,0 +1,4 @@
+M02 仮想推力入力
+関数: MODEL_VIRTUAL_FORCE
+x=M01。u=F。aQ=g0+(Pq/mQ+qqᵀ/(mQ+mL))F+mL L|w|²q/(mQ+mL)。M01と等価な入力変換。
+共通: z上向き、g0=[0;0;−g]、Pq=I−qqᵀ。正質量・正索長、単位索方向、接線速度、張力正。pは既存21成分設定。参照は4×7列優先（xyz,yawの0〜6階）。出力y: pQ,vQ,aQ,pL,vL,aL,q,dq,F,Tension。

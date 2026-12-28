@@ -1,0 +1,6 @@
+M06 HLC低次元非線形
+関数: MODEL_HLC_REDUCED_NONLINEAR
+x=M03。u=参照。鉛直生成列を形式Taylor係数として使用。alpha=(az+g)/qz、f=A/(qᵀb)。D=−alpha f/(mQ L) Cq Bqb Pb。Cq=I−q e3ᵀ/qz、Bqb=I−b qᵀ/(qᵀb)。[Dxy;bᵀ] は qz,qᵀb,alpha,f 非零なら正則。Bqbはb接平面からq接平面への同型、Cqはq接平面から水平面への同型。元の生成HLCとの一般代数等価性は未証明。連続再計算モデルであり実ZOH等価性なし。
+共通: z上向き、g0=[0;0;−g]、Pq=I−qqᵀ。正質量・正索長、単位索方向、接線速度、張力正。pは既存21成分設定。参照は4×7列優先（xyz,yawの0〜6階）。出力y: pQ,vQ,aQ,pL,vL,aL,q,dq,F,Tension。
+
+正式移植時点の追記: Vs全成分の一般恒等性判定成功（ユーザー実行）。V2_alpha2水平2成分は有限体100万件不一致0、倍精度最大正規化誤差7.8453776023535771e-14。決定論的一般証明は保留。上記の旧進捗記述は当時の記録。

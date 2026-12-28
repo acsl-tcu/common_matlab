@@ -1,0 +1,19 @@
+正式移植版 SYSTEM_MODELS
+SimSuspendedLoad_ACCBF.m と同じ階層に SYSTEM_MODELS を配置する。既存mainGUIのパス設定を再適用する。addpath、自動検索、Sim変更なし。旧研究ファイルの削除不要。
+BUILD_SYSTEM_MODELS_MEX
+TEST_SYSTEM_MODELS_FINAL
+試験はコマンドウィンドウと未保存Figureのみ。既存HLC生成関数とパラメータクラスが必要。
+通常使用: [dx,y]=SYSTEM_MODEL(mode,x,u,p,K) または SYSTEM_MODEL_MEX(mode,x,u,p,K)
+数値出力: [dx,z]=SYSTEM_MODEL_MEX_NUMERIC(mode,x,u,p,K)
+p は既存21成分設定の数値ベクトル、K は既存HLCのF1,F2,F3,dtを持つオブジェクトまたは構造体。モデル内部でパラメータを取得しない。M00〜03はK不要。
+参照rは4×7または28成分列優先、各列はxyz,yawの0〜6階。
+M00 x=[pQ;Euler;vQ;omega_body;pL;vL;q;omegaL], u=[f;tau]。
+M01 x=[pQ;vQ;q;dq], u=aQ。
+M02 x=M01, u=F。
+M03 x=[M01;b;db], u=[f;方向加速度候補3成分]。
+M04 x=[水平位置〜5階の各2成分;鉛直位置;鉛直速度], u=r。
+M05 x=M01, u=struct('ref',r,'Fperp',Fperp)。
+M06 x=M03, u=r。
+z=[pQ;vQ;aQ;pL;vL;aL;q;dq;F;Tension] (28成分)。
+物理拘束・特異点は各方式の理論説明参照。予測、MPC、CBF、飽和処理なし。
+M06は飽和前HLCの瞬時射影。実ZOHとの有限時間等価性なし。V2_alpha2の決定論的一般証明は保留。
