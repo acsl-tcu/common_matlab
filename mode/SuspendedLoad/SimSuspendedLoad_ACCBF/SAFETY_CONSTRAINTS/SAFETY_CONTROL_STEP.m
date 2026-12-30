@@ -3,12 +3,13 @@ function [r,info]=SAFETY_CONTROL_STEP(mode,z,r0,p,K,c,o,gamma,W,rawHLC,x4,pH)
 % 失敗時は空参照を返す。呼出側の安全動作は未設計。
 % M04の高階状態は呼出側から供給。推力jetは仮定しない。
 diagnostic=nargin>=11; if ~diagnostic,pH=p;end
-r=[];r0=r0(:);t=tic;
+r=[];r0=r0(:);t=tic;cfg=SAFETY_MODE_CONFIG(mode);gamma=cfg.Obstacle.Gamma;
 info=struct('Accepted',false,'Status','initial','MinResidual',NaN,'Time',0,'QP',[],'Inverse',[]);
 try
  raw=rawHLC(z,r0,p,K);[dz,y]=SYSTEM_MODEL(0,z,raw,p,K);
- [h,~,~]=SAFETY_GEOMETRY(y,c,o);
- if any(h<0),info.Status='overlap';info.Time=toc(t);return;end
+ [h,~,~,pair]=SAFETY_GEOMETRY(y,c,o);
+ if cfg.Diagnostics.Enable,info.GeometryH=h;info.GeometryPair=pair;end
+ if cfg.Obstacle.Enable && any(h<0),info.Status='overlap';info.Time=toc(t);return;end
  q=z(19:21);x=[z(1:3);z(7:9);q;cross(z(22:24),q)];
  switch mode
  case 0,x=z;u0=raw;
@@ -37,7 +38,15 @@ try
  end
  actual=rawHLC(z,rt,p,K);[~,ya]=SYSTEM_MODEL(0,z,actual,p,K);
  [ha,dh,ddh]=SAFETY_GEOMETRY(ya,c,o);g=SAFETY_CBF_SECOND_ORDER(ha,dh,ddh,gamma);
+ if ~cfg.Obstacle.Enable,ha=[];g=[];end
+ g=[g(:);SAFETY_ANGLE_ROWS(0,z,actual,r0,p,K,cfg)];
  info.MinResidual=min([inf;g(:)]);
+ if cfg.Diagnostics.Enable,info.ActualRows=g(:);info.ActualObstacleCount=numel(ha);end
+ info.ActualConstraintResidual=struct('Obstacle',NaN,'BodyAngle',NaN,'CableAngle',NaN);
+ no=numel(ha);j=no;
+ if no>0,info.ActualConstraintResidual.Obstacle=min(g(1:no));end
+ if cfg.BodyAngle.Enable,j=j+1;info.ActualConstraintResidual.BodyAngle=g(j);end
+ if cfg.CableAngle.Enable,j=j+1;info.ActualConstraintResidual.CableAngle=g(j);end
  if any(~isfinite(g))||any(~isfinite(rt)),info.Status='nonfinite';info.Time=toc(t);return;end
  if any(ha<0)||any(g< -1e-8)
   if diagnostic,r=rt;info.Accepted=true;info.Status='applied_unverified';else,info.Status='actual_residual_rejected';end

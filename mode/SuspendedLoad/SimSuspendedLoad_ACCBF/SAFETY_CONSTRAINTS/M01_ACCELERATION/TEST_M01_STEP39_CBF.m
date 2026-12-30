@@ -1,0 +1,168 @@
+function results=TEST_M01_STEP39_CBF()
+% 独立比較。既存制御・幾何設定を変更しない。保存なし。
+c=SYSTEM_GEOMETRY_CONFIG();
+sensor=OBSTACLE_SENSOR_CONFIG();
+Ls=[2]; C={};
+for Ltest=Ls
+ for speed=[.5 1]
+  for layout=0:4
+   for delta=.05
+    for method={'hard30','soft','energy','smooth','combined'}
+    C(end+1,:)={sprintf('L%g_v%g_layout%d_%s',Ltest,speed,layout,method{1}),delta,layout,Ltest,method{1},speed};
+    end
+   end
+  end
+ end
+end
+% STEP36の複数障害物失敗を再現する微小行の回帰試験。
+[ut,okt]=project3([0 0 0;0 0 2.64e-13;1 0 0],[-.9358;-.9358;-4],zeros(3,1));
+assert(okt && norm(ut)==0,'Nominal feasible regression failed');
+[ut,okt]=project3([1 0 0;0 1 0;0 0 1],[1;2;3],zeros(3,1));
+assert(okt && norm(ut-[1;2;3])<1e-5,'Projection regression failed');
+results=struct([]);
+for i=1:size(C,1)
+ R=run(C{i,:});results=[results;R]; %#ok<AGROW>
+ fprintf('%s status=%s t=%.3f gap=%.6g physicalGap=%.6g maxAccel=%.6g minTension=%.6g firstActive=%.3f arctanRowError=%.3g\n',R.Name,R.Status,R.t(end),min(R.gap,[],'omitnan'),min(R.physicalGap,[],'omitnan'),max(R.acc,[],'omitnan'),min(R.tension,[],'omitnan'),R.FirstActive,R.RowError);
+end
+% 結果はコマンドウィンドウに表示する。保存なし。
+ function R=run(name,delta,layout,Ltest,method,speed)
+  exponential=startsWith(method,'exp');withTension=false;refmode=0;H=.025;
+  p0=DRONE_PARAM_SUSPENDED_LOAD("DIATONE");p0.set("loadmass",.14);p0.set("cableL",Ltest);pp=p0.get();L=pp(21);
+  start=[0;0;1+L];ss=SYSTEM_GEOMETRY_SPHERES(start,start-[0;0;L],c);l=(start(3)-ss.Center(:,3))/L;r=ss.Radius(:);
+  if true, l(end)=1-delta/L;r(end)=c.LoadRadius+delta; if numel(l)==3, le=L-c.DroneRadius-c.LoadRadius-2*delta; l(2)=(c.DroneRadius+le/2)/L;r(2)=le/2;end;end
+  % 物理間隙は元の機体・吊荷球と直線索を使用。
+  rad=[c.DroneRadius;c.LoadRadius];
+  g=[0;0;-pp(9)];gamma=2;if endsWith(method,'5'),gamma=5;end;v=speed;Tmin=.01;
+  x=[start;0;0;v;0;0;-1;zeros(3,1)];O=[-.3,0,15];rr=1;duration=110; direction=[0;0;1]; distance=17;
+  if layout==1 || layout==2, direction=[0;1;0]; O=[-.3,5,2]; distance=10;duration=70;end
+  if layout==2,O=[-1.2,5,2];end
+  if layout==3,direction=[1;0;0];O=[2.5,0,1];distance=5;duration=40;end
+  % 障害物の相対高さを維持。上昇は機体基準、水平は索中点基準、真横は吊荷基準。
+  if layout==0,O(3)=start(3)+12;elseif layout==1 || layout==2,O(3)=1+L/2;end
+  if layout==4,direction=[0;1;0];O=[-.3,5,2;1.2,8,2;-.8,11,1];rr=ones(3,1);distance=15;duration=90;end
+  fprintf('%s lambda=%s radius=%s obstacle=%s\n',name,mat2str(l'),mat2str(r'),mat2str(O));
+  x(4:6)=v*direction;
+  N=ceil(duration/H)+1;P=nan(N,3);PL=P;U=P;U0=P;T=nan(N,1);G=T;PG=T;TN=T;AC=T;E=T;K=T;REF=P;VR=P;Q=P;DQ=P;VN=P;VT=P;AN=P;AT=P;PS=nan(N,numel(l));AUTH=nan(N,numel(l)*numel(rr));RES=AUTH;VN=PS;VT=PS;AN=PS;AT=PS;QT=nan(N,1);SL=nan(N,2);ANG=nan(N,2);EN=nan(N,1);prev=zeros(3,1);firstPsi=NaN;first=NaN;err=NaN;minPsi=inf;status='timeout';
+  for k=1:N
+   t=(k-1)*H;T(k)=t;P(k,:)=x(1:3)';PL(k,:)=(x(1:3)+L*x(7:9))';[G(k),PG(k)]=gaps(x);
+   
+   if G(k)<=0,status='sphere_overlap';break;end
+   if PG(k)<=0,status='physical_overlap';break;end
+   ref=start+direction*min(v*t,distance);vr=direction*v*(v*t<distance);done=direction'*(x(1:3)-start)>=distance-.1 && direction'*(x(1:3)+L*x(7:9)-start)>=max(direction'*(O'-start)+rr'+max(rad));
+   if done,status='route_end';break;end
+   ep=ref-x(1:3);
+   u0=.8*ep+1.3*(vr-x(4:6));U0(k,:)=u0';REF(k,:)=ref';VR(k,:)=vr';Q(k,:)=x(7:9)';DQ(k,:)=x(10:12)';
+   for jj=1:numel(l),d=x(1:3)+l(jj)*L*x(7:9)-O(1,:)';vv=x(4:6)+l(jj)*L*x(10:12);nn=d/norm(d);VN(k,jj)=nn'*vv;VT(k,jj)=norm(vv-nn*(nn'*vv));PS(k,jj)=d'*vv+gamma*(d'*d-(r(jj)+rr(1))^2)/2;end
+   if exponential && any(PS(k,:)<0) && isnan(firstPsi),firstPsi=t;fprintf('%s first negative psi t=%.6f values=%s\n',name,t,mat2str(PS(k,:),8));end
+   ids=find(sum((O-x(1:3)').^2,2)<=(sensor.Radius+rr).^2);
+   [A,b]=rows(x,ids);kap=gamma;if ~isempty(A),AUTH(k,1:size(A,1))=vecnorm(A,2,2)';end
+   % 新配置の独立CBF行と共通関数を全条件で照合。
+   if ~exponential && ~isempty(ids) && abs(delta-.05)<1e-12
+    obs=struct('Center',O(ids,:),'Radius',rr(ids));[aa,bb]=SAFETY_AFFINE_SECOND_ORDER(1,x,pp,c,obs,gamma);err=max([err;abs(A(:)-aa(:));abs(b-bb)],[],'omitnan');
+   end
+   cfg=CONFIG_M01(); cfg.BodyAngle.Enable=true; cfg.CableAngle.Enable=true;
+   cfg.BodyAngle.MaxDeg=30;cfg.CableAngle.MaxDeg=40;
+   [B,vv]=angleRows(x,pp,cfg);
+   cfg.BodyAngle.MaxDeg=60;cfg.CableAngle.MaxDeg=89;
+   [Bh,vh]=angleRows(x,pp,cfg);
+   Ao=A;bo=b;A=[Ao;Bh];b=[bo;-vh];timerQP=tic;
+   if strcmp(method,'hard30')
+    A=[A;B];b=[b;-vv];[u,ok,reason]=project3(A,b,u0);sl=[0;0];
+   else
+    [u,sl,ok,reason]=softQP(A,b,B,-vv,u0,prev,x(10:12),method);
+   end
+   SL(k,:)=sl';
+   QT(k)=toc(timerQP)*1000;
+   if ~ok,status=reason;fprintf('  failed hard rows [A b nominalResidual]:\n');disp([A,b,A*u0-b]);break;end
+   prev=u;
+   U(k,:)=u';if ~isempty(A),if ~isempty(ids),RES(k,1:size(Ao,1))=(Ao*u-bo)';end;end;AC(k)=norm(u);K(k)=kap; if AC(k)>50,status='excessive_accel_diagnostic';break;end;if ~isempty(A),E(k)=min(A*u-b);end
+   if isnan(first)&&norm(u-u0)>1e-8,first=t;end
+   [~,y]=SYSTEM_MODEL(1,x,u,pp);q=x(7:9);dq=x(10:12);Pq=eye(3)-q*q';for jj=1:numel(l),d=x(1:3)+l(jj)*L*q-O(1,:)';nn=d/norm(d);aa=(eye(3)-l(jj)*Pq)*u+l(jj)*(Pq*g-L*(dq'*dq)*q);AN(k,jj)=nn'*aa;AT(k,jj)=norm(aa-nn*(nn'*aa));end;ANG(k,:)=[atan2d(norm(y.F(1:2)),y.F(3)),acosd(max(-1,min(1,-q(3))))];EN(k)=.5*pp(20)*L^2*(dq'*dq)+pp(20)*pp(9)*L*(1+q(3));
+   if ANG(k,1)>60+1e-6 || ANG(k,2)>89+1e-6,status='hard_angle_observed';break;end
+   TN(k)=y.Tension;if TN(k)<=0,status='nonpositive_tension';break;end
+   dt=H/5;
+   for j=1:5
+    f=@(z) SYSTEM_MODEL(1,z,u,pp);a=f(x);bb=f(x+dt*a/2);cc=f(x+dt*bb/2);dd=f(x+dt*cc);x=x+dt*(a+2*bb+2*cc+dd)/6;q=x(7:9);q=q/norm(q);x(7:9)=q;x(10:12)=x(10:12)-q*(q'*x(10:12));
+    [gg,pg]=gaps(x);G(k)=min(G(k),gg);PG(k)=min(PG(k),pg);[~,y]=SYSTEM_MODEL(1,x,u,pp);TN(k)=min(TN(k),y.Tension);ANG(k,:)=max(ANG(k,:),[atan2d(norm(y.F(1:2)),y.F(3)),acosd(max(-1,min(1,-q(3))))]);
+    if ANG(k,1)>60+1e-6 || ANG(k,2)>89+1e-6,status='hard_angle_observed_substep';break;end
+    if gg<=0,status='sphere_overlap_substep';break;end
+    if pg<=0,status='physical_overlap_substep';break;end
+    
+    if TN(k)<=0,status='nonpositive_tension_substep';break;end
+   end
+   if ~strcmp(status,'timeout'),break;end
+  end
+  R=struct('Name',name,'Length',L,'Speed',speed,'Method',method,'Delta',delta,'Layout',layout,'Status',status,'t',T(1:k),'pQ',P(1:k,:),'pL',PL(1:k,:),'gap',G(1:k),'physicalGap',PG(1:k),'acc',AC(1:k),'tension',TN(1:k),'residual',E(1:k),'u0',U0(1:k,:),'u',U(1:k,:),'kappa',K(1:k),'FirstActive',first,'RowError',err,'MinPsi',minPsi,'FirstPsi',firstPsi,'ref',REF(1:k,:),'vr',VR(1:k,:),'q',Q(1:k,:),'dq',DQ(1:k,:),'normalV',VN(1:k,:),'tangentV',VT(1:k,:),'normalA',AN(1:k,:),'tangentA',AT(1:k,:),'psi',PS(1:k,:),'authority',AUTH(1:k,:),'rowResidual',RES(1:k,:),'obstacle',O,'QPms',QT(1:k),'Slack',SL(1:k,:),'Angles',ANG(1:k,:),'Energy',EN(1:k));
+  fprintf('  max angles=%s max slack=%s max energy=%.6g\n',mat2str(max(ANG(1:k,:),[],1,'omitnan')),mat2str(max(SL(1:k,:),[],1,'omitnan')),max(EN(1:k),[],'omitnan'));
+  fprintf('  QP time median=%.6g max=%.6g ms\n',median(QT(1:k),'omitnan'),max(QT(1:k),[],'omitnan'));
+  fprintf('  gamma max=%.6g adjusted cycles=%d / %d\n',max(K(1:k),[],'omitnan'),sum(K(1:k)>2+1e-6),sum(isfinite(K(1:k))));
+  fprintf('  physical overlap observed=%d (diagnostic only)\n',any(PG(1:k)<=0));
+  function [row_A,row_b]=rows(z,ids)
+   row_q=z(7:9);row_dq=z(10:12);row_Pq=eye(3)-row_q*row_q';row_A=zeros(numel(l)*numel(ids),3);row_b=zeros(size(row_A,1),1);row_n=0;
+   for row_ii=ids(:)',for row_jj=1:numel(l),row_n=row_n+1;row_d=z(1:3)+l(row_jj)*L*row_q-O(row_ii,:)';row_vel=z(4:6)+l(row_jj)*L*row_dq;row_h=(row_d'*row_d-(r(row_jj)+rr(row_ii))^2)/2;row_dh=row_d'*row_vel;if exponential,minPsi=min(minPsi,row_dh+gamma*row_h);end;row_B=eye(3)-l(row_jj)*row_Pq;row_dr=l(row_jj)*(row_Pq*g-L*(row_dq'*row_dq)*row_q);if exponential
+    row_A(row_n,:)=row_d'*row_B;row_b(row_n)=-(row_vel'*row_vel+row_d'*row_dr)-2*gamma*row_dh-gamma^2*row_h;
+   else
+    row_w=row_h/(1+row_dh^2);row_A(row_n,:)=row_w*row_d'*row_B;row_b(row_n)=-row_w*(row_vel'*row_vel+row_d'*row_dr)-(atan(row_dh)+pi/2)*(row_dh+gamma*row_h);
+   end;end,end
+  end
+  function [gap_a,gap_b]=gaps(z)
+   gap_a=inf;gap_b=inf;gap_pQ=z(1:3);gap_q=z(7:9);gap_pL=gap_pQ+L*gap_q;
+   for gap_ii=1:numel(rr),gap_a=min([gap_a;vecnorm(z(1:3)'+l*L*z(7:9)'-O(gap_ii,:),2,2)-r-rr(gap_ii)]);gap_tau=max(0,min(L,gap_q'*(O(gap_ii,:)'-gap_pQ)));gap_b=min([gap_b;norm(gap_pQ-O(gap_ii,:)')-rad(1)-rr(gap_ii);norm(gap_pL-O(gap_ii,:)')-rad(2)-rr(gap_ii);norm(gap_pQ+gap_tau*gap_q-O(gap_ii,:)')-rr(gap_ii)]);end
+  end
+ end
+end
+
+function [u,ok,reason]=project3(A,b,u0)
+% 公称入力が可行なら厳密な最適解。微小行を過剰に拡大しない。
+u=u0;ok=false;reason='joint_qp_failed';tol=1e-7;
+if any(~isfinite([A(:);b(:);u0(:)])),reason='invalid_qp_data';return;end
+if all(A*u0>=b-tol),ok=true;return;end
+sc=max([vecnorm(A,2,2),abs(b-A*u0),ones(size(b))],[],2);
+opts=optimoptions('quadprog','Display','off','Algorithm','interior-point-convex','ConstraintTolerance',1e-10,'OptimalityTolerance',1e-10);
+[d,~,ef]=quadprog(eye(3),zeros(3,1),-A./sc,(A*u0-b)./sc,[],[],[],[],[],opts);
+if ~isempty(d),u=u0+d;end
+ok=ef>0 && ~isempty(d) && all(A*u>=b-tol);
+if ~ok
+ % 3次元の独立な活性制約を列挙し、元の全制約で確認する。
+ best=inf; An=A./sc; bn=(b-A*u0)./sc;
+ for n=1:min(3,size(A,1))
+  J=nchoosek(1:size(A,1),n);
+  for j=1:size(J,1)
+   M=An(J(j,:),:); [Q,R]=qr(M',0);
+   if rcond(R)<1e-12,continue;end
+   d=Q*(R'\bn(J(j,:))); candidate=u0+d;
+   if all(A*candidate>=b-tol) && norm(d)<best,best=norm(d);u=candidate;ok=true;end
+  end
+ end
+end
+if ok,reason='ok';end
+end
+
+function [B,v]=angleRows(x,p,cfg)
+v=SAFETY_ANGLE_ROWS(1,x,zeros(3,1),zeros(28,1),p,[],cfg);B=zeros(numel(v),3);
+for j=1:3,e=zeros(3,1);e(j)=1;B(:,j)=SAFETY_ANGLE_ROWS(1,x,e,zeros(28,1),p,[],cfg)-v;end
+end
+
+function [u,sl,ok,reason]=softQP(A,b,B,d,u0,prev,dq,method)
+% z=[u-u0; body slack; cable slack; positive energy-rate proxy].
+% Slack applies ONLY to normal angle rows. Normalize by fixed physical units.
+% Body force residual N; cable angular CBF residual 1/s^2.
+S=[ones(8,1),zeros(8,1);0,1];
+we=0;ws=0;if any(strcmp(method,{'energy','combined'})),we=5;end
+if any(strcmp(method,{'smooth','combined'})),ws=1;end
+M=[A,zeros(size(A,1),3);B,S,zeros(9,1);dq',0,0,1];
+rhs=[b-A*u0;d-B*u0;-dq'*u0];
+W=diag([repmat(1+ws,1,3),100,100,max(we,1e-8)]);f=[ws*(u0-prev);0;0;0];
+sc=max([vecnorm(M,2,2),abs(rhs),ones(size(rhs))],[],2);
+opts=optimoptions('quadprog','Display','off','Algorithm','interior-point-convex','ConstraintTolerance',1e-9,'OptimalityTolerance',1e-9);
+u=u0;sl=[NaN;NaN];ok=false;reason='joint_qp_failed';
+if ws==0 && all(A*u0>=b-1e-7) && all(B*u0>=d-1e-7) && (we==0 || dq'*u0>=0),sl=[0;0];ok=true;reason='ok';return;end
+[z,~,ef]=quadprog(W,f,-M./sc,-rhs./sc,[],[],[-inf(3,1);zeros(3,1)],[],[],opts);
+if ~isempty(z) && all(isfinite(z))
+ u=u0+z(1:3);sl=z(4:5);ok=all(A*u>=b-1e-7)&&all(B*u+S*sl>=d-1e-7)&&all(z(4:6)>=-1e-7)&&all(M*z>=rhs-1e-7);
+end
+if ok,reason='ok';else
+ % Distinguish hard infeasibility from numerical failure; no nominal fallback.
+ [~,hardOK]=project3(A,b,u0);if hardOK,reason='soft_solver_failed_hard_feasible';end
+end
+end

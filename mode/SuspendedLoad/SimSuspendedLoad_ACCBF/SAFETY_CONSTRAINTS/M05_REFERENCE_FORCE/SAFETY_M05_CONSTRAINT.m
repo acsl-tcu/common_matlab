@@ -5,5 +5,5 @@ q=x(7:9);P=eye(3)-q*q';assert(q(3)~=0);
 [~,y]=SYSTEM_MODEL(5,x,struct('ref',r,'Fperp',zeros(3,1)),p,K);
 [~,~,h,dh,Cf,df]=SAFETY_M02_CONSTRAINT(x,p,c,o,gamma);
 C=Cf*[(p(1)+p(20))/q(3)*q,P];d=df+Cf*y.F;
-w=h./(1+dh.^2);A=w.*C;b=-w.*d-(atan(dh)+pi/2).*(dh+gamma*h);
+cfg=CONFIG_M05();[A,b]=SAFETY_AFFINE_ROWS(h,dh,C,d,gamma,cfg.UseMex);
 end

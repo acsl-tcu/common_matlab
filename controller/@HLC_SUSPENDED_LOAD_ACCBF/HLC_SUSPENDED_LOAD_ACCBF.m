@@ -68,16 +68,30 @@ methods
         if ~strcmp(obj.CBFMode,'OFF') && strcmp(char(obj.self.cha),'f')
             try
                 ids = obj.self.sensor.obstacle_sensor.result.obstacleSphereIDs;
-                if isempty(ids)
+                mode = str2double(obj.CBFMode(2:end));
+                cfg = SAFETY_MODE_CONFIG(mode);
+                if isempty(ids) && ~cfg.BodyAngle.Enable && ~cfg.CableAngle.Enable
                     cbf.Status = 'no_obstacles'; cbf.Accepted = true;
                 else
-                    o = struct('Center',obj.CBFSpheres.Center(ids,:),'Radius',obj.CBFSpheres.Radius(ids));
+                    if isempty(ids), o=struct('Center',zeros(0,3),'Radius',zeros(0,1));
+                    else, o = struct('Center',obj.CBFSpheres.Center(ids,:),'Radius',obj.CBFSpheres.Radius(ids)); end
                     z = [model.state.p(:);model.state.q(:);model.state.v(:);model.state.w(:);pL(:);model.state.vL(:);pT(:);model.state.wL(:)];
                     pH = obj.self.parameter.get();
                     p = pH; p(20) = obj.self.plant.param(20);
                     mode = str2double(obj.CBFMode(2:end));
                     [rt,cbf] = SAFETY_HLC_BRIDGE(mode,z,xd,p,Param,obj.CBFGeometry,o,@(~,r,~,~)obj.raw_cbf(x,r,P,Param),pH);
+                    if mode==1 && ~cbf.Accepted && ~obj.CBFFailureReported
+                        try
+                            TEST_M01_QP_DIAGNOSTIC(z,xd,p,Param,obj.CBFGeometry,o,@(~,r,~,~)obj.raw_cbf(x,r,P,Param),ids);
+                        catch MEdiag
+                            fprintf('M01 diagnostic error: %s\n',MEdiag.message);
+                        end
+                    end
                     if cbf.Accepted, xd = rt; end
+                    cfgLog=SAFETY_MODE_CONFIG(mode);
+                    if cfgLog.Diagnostics.Enable
+                        SAFETY_PRINT_CONSTRAINT_DIAGNOSTICS(mode,cbf,ids,cfgLog);
+                    end
                 end
             catch ME
                 cbf.Status = 'exception'; cbf.Accepted = false; cbf.Message = ME.message;

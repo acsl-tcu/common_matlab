@@ -87,7 +87,7 @@ L = agent.parameter.cableL;
 %     }, 6}));
 %ウェイポイントリファレンス
 flightRouteGenerator = "gen_wp_straight";
-flightNominalSpeed = 0.2;
+flightNominalSpeed = 0.5;
 flightRouteParams = {"speed", flightNominalSpeed};
 
 agent.reference.set_function_class("waypoint", ...
