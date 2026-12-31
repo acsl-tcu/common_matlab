@@ -7,10 +7,18 @@ function ref = gen_ref_for_rigid_body(xdt, order, opts)
 %       .q    (function handle or symbolic), optional
 % order: derivative order (default: 6)
 % opts.useYawFromPYaw: use pYaw(4) as yaw when q is omitted (default: true)
+% ref.w(xd): body angular velocity [rad/s] from the existing pYaw(t) stack.
+% Requires order >= 3: v=xd(5:7), a=xd(9:11), jerk=xd(13:15),
+% yaw=xd(4), yawRate=xd(8). No snap/angular acceleration is used.
+% Uses Sec. IV, Eqs. (11)-(14),(17),(18),(25), including rotor drag.
+% Legacy q/rotms remain prescribed attitudes; w uses p/yaw even if q is given.
+% opts.gravity [m/s^2], opts.drag=[dx;dy;dz] mass-normalized drag [1/s].
 arguments
     xdt
-    order (1,1) double {mustBeNonnegative} = 6
+    order (1,1) double {mustBeNonnegative,mustBeInteger,mustBeFinite} = 6
     opts.useYawFromPYaw (1,1) logical = true
+    opts.gravity (1,1) double {mustBePositive,mustBeFinite} = 9.81
+    opts.drag (3,1) double {mustBeNonnegative,mustBeFinite} = zeros(3,1)
 end
 
 syms t real
@@ -50,6 +58,8 @@ ref.pYaw = matlabFunction(pYaw_stack, "vars", t);
 ref.q = matlabFunction(q_stack, "vars", t);
 ref.rotms = matlabFunction(q_expr, R_stack, "vars", t);
 ref.order = order;
+options = namedargs2cell(opts);
+ref.w = @(xd) body_rates_from_xd(xd, options{:});
 end
 
 function expr = resolve_expr(xdt, field, t)

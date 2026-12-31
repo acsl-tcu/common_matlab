@@ -19,6 +19,8 @@ classdef TIME_VARYING_REFERENCE < handle
             % ref_gen : reference function generator
             % param : parameter to generate the reference function
             % order : derivative order for rigid-body reference
+            % args{4}: options struct (useYawFromPYaw, gravity, drag)
+            % Body rates require order >= 3 (xd includes jerk).
             arguments
                 self
                 args
@@ -28,19 +30,38 @@ classdef TIME_VARYING_REFERENCE < handle
             gen_func_name = str2func(args{1});
             param_for_gen_func = args{2};
             obj.func = gen_func_name(param_for_gen_func{:});
-            if length(args) > 2
-                order = args{3};
-                obj.func = gen_ref_for_rigid_body(obj.func, order);
+            options = {};
+            if length(args) > 3
+                options = namedargs2cell(args{4});
+            end
+            if obj.generator_name == "gen_ref_random"
+                % The numeric spline already supplies all 20 derivatives/values.
+                obj.ref = struct('w', @(xd) body_rates_from_xd(xd, options{:}));
+            elseif length(args) > 2
+                obj.func = gen_ref_for_rigid_body(obj.func, args{3}, options{:});
             end
             if isstruct(obj.func) && isfield(obj.func, "pYaw")
                 obj.ref = obj.func;
                 obj.func = obj.ref.pYaw;
             end
-            obj.result.state = STATE_CLASS(struct('state_list', ["xd", "p", "q", "v"], 'num_list', [length(obj.func(0)), 3, 3, 3]));                    
-            obj.result.state.set_state("xd",obj.func(0));
+            initialXd = obj.func(0);
+            stateList = ["xd", "p", "q", "v"];
+            numList = [numel(initialXd), 3, 3, 3];
+            if ~isempty(obj.ref) && isfield(obj.ref, "w") && numel(initialXd) >= 15
+                stateList = [stateList, "w"];
+                numList = [numList, 3];
+            end
+            obj.result.state = STATE_CLASS(struct('state_list', stateList, 'num_list', numList));
+            obj.result.state.set_state("xd",initialXd);
             if isprop(obj.self.estimator.result.state,"p"), obj.result.state.set_state("p",obj.self.estimator.result.state.get("p"));end
             if isprop(obj.self.estimator.result.state,"q"), obj.result.state.set_state("q",obj.self.estimator.result.state.get("q"));end
             if isprop(obj.self.estimator.result.state,"v"), obj.result.state.set_state("v",obj.self.estimator.result.state.get("v"));end
+            if obj.generator_name == "gen_ref_random"
+                [~, obj.result.state.q] = obj.ref.w(initialXd);
+                obj.result.state.w = zeros(3,1);
+            elseif isprop(obj.result.state, "w")
+                obj.result.state.w = obj.ref.w(initialXd);
+            end
             %syms t real
             %obj.dfunc = matlabFunction(diff(obj.func,t),"Vars",t);
         end
@@ -61,11 +82,21 @@ classdef TIME_VARYING_REFERENCE < handle
            else
             obj.result.state.v = [0;0;0];
            end
-           if ~isempty(obj.ref) && isfield(obj.ref, "q")
+           if obj.generator_name == "gen_ref_random"
+               [w, obj.result.state.q] = obj.ref.w(obj.result.state.xd);
+               if obj.cha ~= 'f'
+                   w = zeros(3,1);
+               end
+               obj.result.state.w = w;
+           elseif ~isempty(obj.ref) && isfield(obj.ref, "q")
                qd = obj.ref.q(t);
                obj.result.state.q(:, 1) = qd(1:3);
            else
                obj.result.state.q(3,1) = atan2(obj.result.state.v(2),obj.result.state.v(1));
+           end
+           if obj.generator_name ~= "gen_ref_random" && isprop(obj.result.state, "w")
+               % Reuse the evaluated p/yaw derivatives; no second evaluation.
+               obj.result.state.w = obj.ref.w(obj.result.state.xd);
            end
            result = obj.result;
         end

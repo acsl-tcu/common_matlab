@@ -51,4 +51,4 @@ end
 
 % シミュレーション実行
 app = SimExp(Setting);
-app.run_auto_trials(1);
+app.run_auto_trials(15);

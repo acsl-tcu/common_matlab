@@ -1,0 +1,136 @@
+TIME_VARYING_REFERENCE.m の説明
+========================================
+
+1. このファイルの役割と今回の変更
+
+リファレンス生成関数を呼び出し、各時刻の位置・姿勢などの目標値を
+result.state に保存するクラスである。
+
+今回、評価済みの位置・yaw角の微分ベクトル xd を角速度計算へ渡し、
+戻り値を result.state.w に保存する処理を追加した。
+このクラス自体にPDFの連立方程式は記述せず、計算処理は
+gen_ref_for_rigid_body.m 内の関数にまとめている。
+
+2. コンストラクタ：リファレンスの準備
+
+args の内容：
+  args{1} : 軌道生成関数の名前
+  args{2} : 軌道生成関数に渡す引数のセル配列
+  args{3} : 生成する時間微分の次数 order（指定時）
+  args{4} : オプション構造体（任意）
+
+第3引数がある場合、従来のリファレンス生成処理を呼び出す。
+第4引数がある場合は、構造体を名前付き引数へ変換して渡す。
+
+  options = namedargs2cell(args{4});
+  obj.func = gen_ref_for_rigid_body(obj.func,order,options{:});
+
+指定可能なオプションは useYawFromPYaw、gravity、drag。
+gravity の単位は m/s^2、drag=[dx;dy;dz] の単位は 1/s。
+
+生成された構造体を obj.ref に保持し、位置・yaw角の評価関数を
+obj.func に設定する。
+
+  obj.ref = obj.func;
+  obj.func = obj.ref.pYaw;
+
+3. 初期値と角速度の保存先を用意する
+
+初期時刻の xd は一度だけ評価し、その結果を再利用する。
+
+  initialXd = obj.func(0);
+
+ref.w があり、initialXd にjerkまで含まれている場合に、
+状態一覧へ3成分の w を追加する。
+
+  if ~isempty(obj.ref) && isfield(obj.ref,"w") && numel(initialXd)>=15
+      stateList = [stateList,"w"];
+      numList = [numList,3];
+  end
+
+jerk は xd(13:15) にあるため、少なくとも15成分が必要である。
+標準の生成関数で order=3 を指定すると、yaw角の3階微分も含む
+16成分の xd が作られる。
+
+初期角速度も、評価済みの xd から求める。
+
+  obj.result.state.w = obj.ref.w(initialXd);
+
+4. do メソッド：各時刻の角速度を更新する
+
+(1) リファレンスの時刻を決める。
+
+飛行状態を示す cha='f' では、最初に呼ばれた時刻を基準とした
+経過時間を使う。それ以外ではリファレンス時刻をゼロとする。
+この時間の扱いは従来どおりである。
+
+(2) その時刻の xd を評価する。
+
+  obj.result.state.xd = obj.func(t);
+
+この xd には、位置・yaw角と、生成次数までの時間微分が含まれる。
+位置と速度は従来どおり、xd(1:3)、xd(5:7) から設定する。
+
+(3) 同じ xd を角速度計算へ渡す。
+
+  if isprop(obj.result.state,"w")
+      obj.result.state.w = obj.ref.w(obj.result.state.xd);
+  end
+
+呼び出し先は gen_ref_for_rigid_body.m 内の body_rates_from_xd である。
+そこで使う成分は以下のとおり。
+
+  xd(4)     : yaw角
+  xd(5:7)   : 速度
+  xd(8)     : yaw角速度
+  xd(9:11)  : 加速度
+  xd(13:15) : jerk
+
+PDF第4章の式(7)～(14)で機体軸と推力を求め、式(17)、(18)、(25)を
+連立して角速度を求める。各式とMATLABコードの対応は、同じフォルダの
+gen_ref_for_rigid_body_説明.txt に記載している。
+
+(4) 更新した状態を返す。
+
+  result = obj.result;
+
+result.state.w は機体座標系の [omega_x;omega_y;omega_z] [rad/s]。
+評価済みの xd を渡すため、角速度計算のために軌道関数をもう一度
+評価したり、位置・yaw角をもう一度微分したりする必要はない。
+
+5. 使用例
+
+  reference = TIME_VARYING_REFERENCE(self, ...
+      {'gen_ref_circle',{},3});
+
+  result = reference.do(struct('t',0),'f');
+  omegaReference = result.state.w;
+
+self は既存のエージェントで、推定状態などを参照するために必要。
+実際のシステムでは従来の呼び出し元から do を実行すればよい。
+
+重力・抗力係数を指定する例：
+
+  reference = TIME_VARYING_REFERENCE(self, ...
+      {'gen_ref_circle',{},3, ...
+       struct('gravity',9.8,'drag',[0.2;0.3;0.1])});
+
+6. 変更範囲と注意点
+
+・xd の成分順序や長さは変更していない。
+・角加速度 dw の生成・保存は行わない。
+・微分次数が不足する場合、このクラスは w を追加せず従来処理を続ける。
+・微分次数指定なしの従来の呼び出しでは、生成関数が ref.w を提供しない
+  場合は w を追加しない。
+・state.q の設定は従来のままである。位置・yaw角から角速度計算内部で
+  構成した姿勢に合わせて、state.q を上書きする処理は追加していない。
+  したがって、保存される q と w が同じ姿勢運動を表すとは限らない。
+
+7. 検証の範囲
+
+検証スクリプト：experiment/test_rigid_body_angular_velocity_reference.m
+
+MATLAB R2024b の -batch 実行で、合成データによる検証は通過済み。
+位置のjerkが角速度に反映されること、抗力あり・なしで回転行列の
+数値微分と一致すること、do が評価済みの xd を使用することを確認した。
+実験データおよび実機による検証は行っていない。

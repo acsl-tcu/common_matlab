@@ -47,8 +47,8 @@ nominal_plant_parameters = plant_model.param.param;
 % plant_model.param.param(7) = 0.21; % 
 
 % dataset確認するときこっち
-% plant_model.param.param(6) = 0.2; % 0.18<jx,jy<0.22ぐらいが良き
-% plant_model.param.param(7) = 0.2; % 
+plant_model.param.param(6) = 0.2; % 0.18<jx,jy<0.22ぐらいが良き
+plant_model.param.param(7) = 0.2; % 
 
 agent.plant = MODEL_CLASS(agent,plant_model);
 agent.plant.inputField = 'plantInput';
@@ -63,7 +63,7 @@ agent.estimator.set_function_class("ekf", EKF(agent, Estimator_EKF(agent,dt,MODE
 
 
 
-trajectory_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1.0},4};
+% trajectory_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1.0},4};
 % trajectory_args = {"gen_ref_for_hovering", {"position", [0;0;1]}};
 % trajectory_args = {"gen_ref_star", {"freq",-10,"center",[0;0;1],"radius",1.0}};
 % trajectory_args = {"gen_ref_p2p", {"p0",[0;0;1],"pf",[1;1;1],"T",10}};
@@ -73,12 +73,12 @@ trajectory_args = {"gen_ref_circle",{"freq",10,"center",[0;0;1],"radius",1.0},4}
 % trajectory_args = {"gen_ref_square", {"T",10}};
 % trajectory_args = {"gen_ref_saddle", {"freq",10,"center",[0;0;1],"radius",[1 1 0.5],"phase",0}}; % これ位相ずらす必要あるんかな…
 
-agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,trajectory_args));
+% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,trajectory_args));
 
 % agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_random", {"T",32,"start",[0;0;0.6],"seed",42}}));%seedを固定すると同じ軌道，外すとランダム軌道
-% % % これ使うやつ↓
-% seed = app.initial_setting.trajectory_seed;
-% agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_random", {"T",50,"start",[0;0;1],"seed",seed}}));%seedを固定すると同じ軌道，外すとランダム軌道
+% % これ使うやつ↓
+seed = app.initial_setting.trajectory_seed;
+agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_random", {"T",50,"start",[0;0;1],"seed",seed}}));%seedを固定すると同じ軌道，外すとランダム軌道
 
 % agent.reference.set_function_class("time_varying", TIME_VARYING_REFERENCE(agent,{"gen_ref_spline",{"point",10,"order",9,"point_dt",5,"ManualSetting",0,"check",1}}));%seedを固定すると同じ軌道，外すとランダム軌道
 

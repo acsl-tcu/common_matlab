@@ -166,11 +166,11 @@ classdef MECKC < handle
             % obj.result.delta_u = max(-3, min(3, delta_u_raw));
 
             % 補償入力オン
-            obj.result.delta_u = -obj.K_full*e; %元々こっち
+            % obj.result.delta_u = -obj.K_full*e; %元々こっち
             % obj.result.delta_u = obj.K_full*e; %後でこっちやる！
             
 
-            % obj.result.delta_u = excitation_sweep_cos(t);  % 4入力励起オン
+            obj.result.delta_u = excitation_sweep_cos(t);  % 4入力励起オン
 
             % obj.result.delta_u = -K_full*e + excitation_sweep_cos(t);
             % 補償入力＋4入力励起オン

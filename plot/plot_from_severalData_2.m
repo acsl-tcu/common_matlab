@@ -14,7 +14,7 @@ clc;
 
 % defaults.target = ["p1-p2-p3","input","controller.result.delta_u1","controller.result.delta_u2:4"];
 defaults.target = [
-    "p1-p2",...
+    "p1-p2-p3",...
     ... "input",...
     % "controller.result.delta_u1",...
     % "controller.result.delta_u2",...
@@ -33,7 +33,7 @@ defaults.attribute = "er"; % e:推定、s:センサ、r:目標、p:真値
 defaults.phase = "f";      % "tfl":離陸・飛行・着陸、"":全フェーズ
 defaults.time = [-Inf Inf]; % 絶対時刻[s]の範囲（phaseと両方適用）
 defaults.agent_id = 1;     % 保存されたData.agentの番号
-defaults.fsave = 4;      % 0:保存なし 1:fig 2:png 3:jpg 4:pdf 5:eps
+defaults.fsave = 0;      % 0:保存なし 1:fig 2:png 3:jpg 4:pdf 5:eps
 defaults.savefolder = "";  % 保存時に空ならフォルダ選択
 defaults.ftitle = false;
 defaults.fcolor = true;    % 時系列のフェーズ背景

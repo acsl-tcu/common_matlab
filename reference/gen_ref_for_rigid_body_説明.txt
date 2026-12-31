@@ -1,0 +1,156 @@
+gen_ref_for_rigid_body.m の説明
+========================================
+
+1. このファイルの役割と今回の変更
+
+位置 p(t) と yaw角 psi(t)、および指定された姿勢角から、リファレンスを
+評価するための関数を作るファイルである。
+
+従来の出力：
+  ref.pYaw(t)  : 位置・yaw角と、その時間微分を並べたベクトル
+  ref.q(t)     : 指定されたEuler角と、その時間微分
+  ref.rotms(t) : 指定された姿勢の回転行列と、その時間微分
+  ref.order   : 生成する時間微分の次数
+
+今回追加した出力：
+  ref.w(xd)   : 評価済みの位置・yaw角の微分から求める角速度
+
+ref.w の入力は「時刻 t」ではなく「その時刻で評価した xd」である。
+角速度は機体座標系の [omega_x; omega_y; omega_z]、単位は rad/s。
+角加速度は計算しない。
+
+2. 使用する xd の成分
+
+xd は、4成分の [p; psi] とその時間微分を順番に積んだベクトルである。
+
+  添字          内容                       PDFの記号
+  xd(1:3)       位置                       p
+  xd(4)         yaw角                      psi
+  xd(5:7)       速度                       v = dp/dt
+  xd(8)         yaw角速度                  dpsi/dt
+  xd(9:11)      加速度                     a = d^2p/dt^2
+  xd(12)        yaw角加速度                d^2psi/dt^2
+  xd(13:15)     jerk（加速度の時間微分）   j = d^3p/dt^3
+  xd(16)        yaw角の3階微分             d^3psi/dt^3
+
+角速度計算で直接使うのは、xd(4)、xd(5:7)、xd(8)、xd(9:11)、xd(13:15)。
+位置そのもの、yaw角加速度、snap（位置の4階微分）は使わない。
+したがって order は3以上が必要であり、order=3 の xd は16成分となる。
+
+コードでは次のように取り出す。
+
+  v = xd(5:7);
+  a = xd(9:11);
+  jerk = xd(13:15);
+  yaw = xd(4);
+  yawRate = xd(8);
+
+3. PDF第4章との対応：機体軸を構成する
+
+参照資料：位置とyaw角から角速度算出.pdf、第IV章。
+以下で zW=[0;0;1]、g は重力加速度とする。世界座標のz軸は上向き。
+dx、dy、dz は質量で正規化した機体軸別のロータ抗力係数である。
+
+(1) 式(7)、(8)：加速度・重力・抗力をまとめる。
+
+  alpha = a + g*zW + dx*v
+  beta  = a + g*zW + dy*v
+
+MATLAB：
+  alpha = a+[0;0;gravity]+dx*v;
+  beta = a+[0;0;gravity]+dy*v;
+
+(2) 式(9)、(10)：yaw角から水平面の基準方向を作る。
+
+MATLAB：
+  xC = [cos(yaw);sin(yaw);0];
+  yC = [-sin(yaw);cos(yaw);0];
+
+(3) 式(11)～(13)：位置軌道に必要な機体の各軸を求める。
+
+  xB = (yC × alpha) / ||yC × alpha||
+  yB = (beta × xB) / ||beta × xB||
+  zB = xB × yB
+
+MATLAB：
+  xB = normalize_axis(cross(yC,alpha));
+  yB = normalize_axis(cross(beta,xB));
+  zB = cross(xB,yB);
+
+cross は外積、normalize_axis はノルムで割って単位ベクトルにする処理。
+xB、yB、zB は「世界座標で表した機体軸」であり、並べれば
+Rflat=[xB,yB,zB] という機体座標から世界座標への回転行列になる。
+実装では回転行列をまとめて作らず、各軸を後続の式で直接使う。
+
+(4) 式(14)：質量で正規化した推力 c [m/s^2] を求める。
+
+  c = zB' * (a + g*zW + dz*v)
+
+MATLAB：
+  c = dot(zB,a+[0;0;gravity]+dz*v);
+
+4. PDF第4章との対応：角速度の連立方程式を解く
+
+ここで dot(u,v) は内積 u'*v を表す。
+
+式(17)：
+  {c-(dz-dx)*dot(zB,v)}*omega_y
+    -(dx-dy)*dot(yB,v)*omega_z
+    = dot(xB,j) + dx*dot(xB,a)
+
+式(18)：
+  {c+(dy-dz)*dot(zB,v)}*omega_x
+    +(dx-dy)*dot(xB,v)*omega_z
+    = -dot(yB,j) - dy*dot(yB,a)
+
+式(25)の分母を払った式：
+  -dot(yC,zB)*omega_y + ||yC × zB||*omega_z
+    = yawRate*dot(xC,xB)
+
+この3式を、未知数 w=[omega_x;omega_y;omega_z] に対する
+constraints*w=rhs の形に整理したものが次のMATLABコードである。
+行の順番は、式(17)、式(18)、式(25)に対応する。
+
+  constraints = [0, c-(dz-dx)*dot(zB,v), -(dx-dy)*dot(yB,v); ...
+      c+(dy-dz)*dot(zB,v), 0, (dx-dy)*dot(xB,v); ...
+      0, -dot(yC,zB), norm(cross(yC,zB))];
+
+  rhs = [dot(xB,jerk)+dx*dot(xB,a); ...
+      -dot(yB,jerk)-dy*dot(yB,a); yawRate*dot(xC,xB)];
+
+  w = constraints \ rhs;
+
+「\」は連立方程式を解くMATLABの演算子である。
+抗力がゼロの場合、最初の2式は次の形になる。
+
+  omega_y = dot(xB,jerk)/c
+  omega_x = -dot(yB,jerk)/c
+
+このため、yaw角が一定でも、位置のjerkがroll・pitch方向の角速度に
+反映される。位置が変化するだけで必ず角速度が出るわけではなく、
+軌道に必要な機体の向きが変化するときに角速度が生じる。
+
+5. 呼び出し方と設定
+
+  ref = gen_ref_for_rigid_body(@(t)[t^3/6;0;1;0],3);
+  xd = ref.pYaw(0.7);
+  w = ref.w(xd);
+
+既定値は gravity=9.81 [m/s^2]、drag=[0;0;0] [1/s]。
+必要に応じて gravity、drag=[dx;dy;dz] を名前付き引数で指定する。
+useYawFromPYaw=false の場合、角速度計算で yaw と yawRate をゼロにする。
+
+計算に必要な微分が不足すると InsufficientDerivatives エラーを返す。
+機体軸の正規化ができない場合や連立方程式が特異に近い場合は、
+SingularFlatness エラーを返す。
+
+6. 従来の姿勢出力との関係
+
+ref.q と ref.rotms は従来どおり、指定された姿勢角から生成する。
+一方、ref.w は指定されたroll・pitchを使用せず、位置・yaw角から
+構成した機体軸を使う。q を明示指定した場合も、この方針は同じである。
+したがって、ref.w は従来の ref.rotms の時間微分から求めた値ではなく、
+両者が常に同じ姿勢運動を表すとは限らない。
+
+角速度計算用の補助関数はこの .m ファイル内に置き、別ファイルには
+分離していない。既存の xd を再利用し、追加の微分生成も行わない。
