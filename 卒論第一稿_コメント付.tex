@@ -1,0 +1,3301 @@
+%テンプレートです．適当な場所を編集してください．
+%
+%　～　\sim
+\documentclass[12pt]{jsbook}
+%
+\usepackage{float} %自分で追加
+\usepackage[dvipdfmx]{graphicx}
+\usepackage{mesthesis}
+\usepackage{amssymb,amsmath}
+\usepackage{bm}
+\usepackage{url}
+% \usepackage{color}
+\usepackage[dvipdfmx]{color}
+% \usepackage{subfigure}
+\usepackage{subcaption}
+\usepackage{mediabb}
+\usepackage{multirow}
+\usepackage{caption}
+\let\tex\TeX
+
+
+% しおりの文字化けを回避するおまじない
+\usepackage{atbegshi}
+\ifnum 42146=\euc"A4A2
+  \AtBeginShipoutFirst{\special{pdf:tounicode EUC-UCS2}}
+\else
+  \AtBeginShipoutFirst{\special{pdf:tounicode 90ms-RKSJ-UCS2}}
+\fi
+
+% ハイパーリンク 目次とか式番号から飛べるので便利
+\usepackage[dvipdfm,colorlinks=false,bookmarks=true,bookmarksnumbered=false,pdfborder={0 0 0},setpagesize=false]{hyperref}
+
+% 個人設定
+\def\red{\color{red}}
+\def\blue{\color{blue}}
+
+%}}}
+\begin{document}
+%{{{ タイトルページ
+\thispagestyle{empty}
+\vspace*{3cm}%適宜調整
+\begin{center}
+ \huge
+% 【添削】44–45 ★「補償器の補償性能の向上」は語が重なり、何をもって向上としたか不明である。提案題目「リアプノフ制約付きクープマンモデルに基づくドローンのモデル誤差抑制補償器の設計と評価」。誤差系の直接同定を主題とするなら「ドローンのモデル誤差抑制補償器の設計に向けた観測量空間での誤差系の同定」も検討する。
+クープマン線形化を用いた\\
+モデル誤差抑制補償器の補償性能の向上
+\end{center}
+\vspace*{5mm}
+\begin{center}
+ \LARGE
+ 東京都市大学 工学部\\
+ 機械システム工学科\\
+ 高機能機械制御研究室\\
+\vspace*{5mm}
+宮崎　優怜\\
+ 2312122
+\end{center}
+\vspace*{5mm}
+\begin{center}
+ \LARGE
+ 指導教員\\
+ \hspace*{1zw}
+ \begin{minipage}[t]{9zw}
+ 関口 和真 \hspace*{2zw}教授\\
+ 野中 謙一郎 \hspace*{1zw}教授
+ \end{minipage}
+\end{center}
+\clearpage
+\thispagestyle{empty}
+\phantom{表紙の裏面：空白ページ}
+\clearpage
+%英語表紙
+\thispagestyle{empty}
+\vspace*{3cm}%適宜調整
+\begin{center}
+ \huge
+% 【添削】76–100 英題案「Design and Evaluation of a Model Error Compensator for Quadcopters Using Lyapunov-Constrained Koopman Models」。指導教員が2名なら Supervisors。所属の和英名称と年度表記は提出様式に合わせる。
+Improving the Compensation Performance
+of a Model Error Compensator Using
+Koopman Linearization
+\end{center}
+\vspace*{5mm}
+\begin{center}
+ \LARGE
+ Yuri Miyazaki\\
+ 2312122\\
+ %修士
+% Research Division in Engineering,\\
+% Graduate School of Engineering,\\
+% Musashi Institute of Technology\\
+ %卒論
+ Advanced Control System Laboratory,\\
+ Mechanical Systems Engineering,\\
+ Faculty of Engineering,\\
+ Tokyo City University\\
+\end{center}
+\vspace*{5mm}
+\begin{center}
+ \LARGE
+ Supervisor\\
+ Prof. Kazuma Sekiguchi\\
+ Prof. Kenichiro Nonaka
+\end{center}
+%}}}
+\clearpage
+% 【添削】104–130 概要とキーワードがコメントアウトされ、出力されない。要旨を求める様式なら末尾の文案を使う。テンプレートの説明は復活させない。
+%{{{ 概要・キーワード
+% \thispagestyle{empty}
+% \begin{center}
+%  \large
+%  {\bf  Abstract}\\
+%  \vspace*{5mm}
+%  \begin{minipage}{\textwidth}
+%  \setlength{\parindent}{1em}
+% 本論文は東京都市大学 機械システム工学科 高機能機械制御研究室用の卒業論文テンプレートである．
+
+% フォントサイズやページフォーマットはこのテンプレートに従うものとする．本文中に記載する\LaTeX2eでの記述で気をつけるべき点に注意しながら，卒業論文の中身の推敲に注力すること．
+
+% 概要は適宜段落分けをおこない，入り組んだ複雑な日本語は使わず，平易な言葉で記載すること．
+
+% キーワードは初めの単語の先頭を大文字にする．
+
+% hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge hoge
+%  \end{minipage}
+% \end{center}
+% \vspace*{2cm}
+% \begin{center}
+%  \large
+%  {\bf  Keywords}\\
+%  Model predictive control, Stability analysis
+%  \vspace*{5mm}
+%  \begin{minipage}{\textwidth}
+%   \setlength{\parindent}{1em}
+
+%  \end{minipage}
+% \end{center}
+%}}}
+\clearpage
+%{{{ 目次
+\setcounter{page}{1}
+\pagenumbering{roman}
+%目次を表示します
+\tableofcontents
+%図目次を表示します
+\listoffigures
+%表目次を表示します
+\listoftables
+%
+\cleardoublepage
+%第１章の見出しを１ページにします．
+\pagenumbering{arabic}
+\setcounter{page}{1}
+%}}}
+
+\chapter{緒言}
+%{{{
+% \section{研究背景} \label{sec:background}
+% %{{{
+
+% 日本では，高度経済成長期以降に集中的に整備された
+% 道路，橋梁，トンネル等の社会資本の老朽化が進行している．
+% 国土交通省によれば，建設後50年以上経過する道路橋の割合は，
+% 2023年3月時点では約37\%であるのに対し，
+% 2030年3月には約54\%，2040年3月には約75\%に達すると
+% 見込まれている\cite{mlitAging2025}．
+% このような社会資本の老朽化に伴い，
+% 安全性を継続的に確保するための点検，診断及び補修の重要性が
+% 今後さらに増大すると考えられる．
+
+% 道路橋やトンネル等については，
+% 原則として5年に1回の頻度で定期点検を実施することが
+% 定められている\cite{mlitBridgeInspection2024}．
+% したがって，社会資本の維持管理では，
+% 多数の構造物を一度だけ調査するのではなく，
+% 一定の周期で継続的に点検し，
+% 構造物の状態や経年変化を把握する必要がある．
+% 老朽化した構造物の増加に伴って，
+% 点検及び維持管理に要する作業量も増加することが予想されるため，
+% 限られた人的資源の下で点検業務を効率的に実施することが
+% 重要な課題となっている．
+
+% 一方，建設分野では就業者の高齢化及び若年入職者の減少が
+% 進行しており，社会資本の整備及び維持管理を担う人材の
+% 確保が課題となっている\cite{mlitWhitePaper2025}．
+% 今後，点検対象となる構造物が増加する一方で，
+% 維持管理を担う人材の減少が見込まれることから，
+% 従来と同様の人的資源に依存した方法のみで
+% 点検業務を継続することは困難になる可能性がある．
+% このため，点検作業の省人化及び省力化を進め，
+% 少ない人員でも継続的な維持管理を可能とする技術が求められている．
+
+% 橋梁等の従来の点検では，
+% 橋梁点検車，高所作業車及び仮設足場等を用いて
+% 点検対象に接近し，近接目視によって構造物の状態を
+% 確認する場合がある\cite{mlitBridgeInspection2024}．
+% これらの方法では，構造物の形状や設置環境によって，
+% 高所での作業，特殊車両の使用，仮設設備の設置及び
+% 道路の交通規制等が必要となる．
+% そのため，点検員の安全確保に加え，
+% 点検に要する人員，時間及び費用の低減も求められている．
+
+% このような背景から，社会資本の点検業務を支援する技術として，
+% ロボット，画像計測技術及びドローン等の活用が進められている．
+% 国土交通省が公開している点検支援技術性能カタログには，
+% ドローンに搭載したカメラを用いて橋梁や斜面等の状態を
+% 計測する技術が掲載されている\cite{mlitInspectionCatalog2026}．
+% ドローンを用いることで，人が直接接近することが困難な
+% 高所や狭所から画像等の情報を取得できるため，
+% 点検作業の安全性向上及び効率化が期待される．
+
+% さらに，構造物の状態や経年変化を継続的に評価するためには，
+% 点検のたびに同一又は類似した位置及び経路から
+% 計測データを取得することが望ましい．
+% そのため，操縦者の技能に依存した手動飛行だけでなく，
+% 設定された経路に沿ってドローンを自律的かつ高精度に
+% 飛行させる技術が重要となる．
+% 以上より，社会資本の点検におけるドローンの実用化に向けて，
+% 安全性及び軌道追従性能を備えた自律飛行制御技術の
+% 実現が求められている．
+
+
+
+
+% \section{問題設定}
+% %}}}}
+% % ドローンは非線形な動特性を有するため，解析および制御設計
+% % の容易化のために，厳密な線形手法の１種つの階層型線形化を導入する．
+% % 線形化されたノミナルモデルの出力と，実際のプラントとの出力の間に生じる誤差に対して，
+% % クープマン線形化を導入し，誤差のダイナミクスを明示的に得られるようにする．
+% % さらに，モデル誤差の影響を考慮した自律飛行の実現のために
+% % モデル誤差補償器を導入し，出力の誤差に対してのクープマン線形化により得られた
+% % 状態係数行列と入力行列を用いてモデル誤差補償器のフィードバックゲインを
+% % 算出するK-MECを
+
+% % そのモデル誤差の解析のためにクープマン線形化が導入されている．
+% % これにより，モデル誤差の特性を考慮した補償器設計が可能となり，
+% % シミュレーション環境での目標軌道への追従性能の向上が報告されている．
+% % しかしながら，実機環境における外乱やモデル変動を十分に反映できない場合があり，
+% % その結果として補償性能お評価及び制御性能に限界が生じることが課題である．
+% % 以上より，本研究では
+% % 先行研究において，工藤らによって行われたクープマン線形化を用いた
+% % モデル誤差補償器の設計において，クープマン線形化を用いたモデル誤差補償器(以下K-MECと略す)
+% % を提案しており，シミュレーション環境下においてよい補償性能を示している．
+% % しかしながら，実機環境においては観測量の不足により補償率がシミュレーションと比較して
+% % 限定的であったことが確認されている．
+% % さらに，シミュレーションで誤差が無い環境での追従精度の悪化がみられるという課題も存在している．
+% % 以上より，実機環境で安定勝高精度な軌道追従性能を実現するための
+% % K-MECの補償性能の向上を目的とした
+
+
+% ドローンの自律飛行制御においては，
+% 機体の動特性を表す数理モデルに基づいて制御入力を決定する
+% モデルベース制御が，有効な手法の一つとして用いられている．
+% しかし，ドローンは非線形を有し，
+% 実機の挙動を完全に表現する数理モデルを構築することは困難である．
+% システム同定によってノミナルモデルを構築した場合であっても，
+% 質量や慣性モーメント等の物理パラメータの不確かさや，
+% モデル化されていない動特性により，
+% ノミナルモデルと実機プラントとの間にはモデル誤差が生じる．
+% このモデル誤差は，目標軌道に対する追従精度に影響を及ぼしてしまう．
+
+% この問題に対して，工藤らは，
+% クープマン線形化を用いたモデル誤差補償器を設計し，
+% モデル誤差に起因する軌道追従性能の低下を抑制することで，
+% モデル誤差に対するロバスト性を向上させる手法を提案した
+% \cite{kudou}．
+% 同研究では，励起入力を含む飛行データから
+% クープマン線形モデルを同定し，
+% 得られた状態係数行列及び入力行列に基づいて
+% モデル誤差補償器のゲインを設計している．
+% さらに，ノミナルモデルと実機プラントとの出力偏差を
+% 補償器へフィードバックすることにより，
+% モデル誤差に起因する軌道追従性能の低下を抑制している．
+% 同先行研究では，シミュレーション及び実機実験の双方において
+% モデル誤差補償器による補償効果が確認されたものの，
+% 実機実験における追従性能の改善量は，
+% シミュレーションと比較して限定的であった．
+% また，実機における補償性能をさらに向上させるための
+% 検討事項として，補償ゲインの設計に用いる
+% クープマン線形モデルの見直しが挙げられている
+% \cite{kudou}．
+% このことから，実機データから同定された
+% クープマン線形モデルの特性が，
+% 実機における補償性能に影響を与えた可能性が考えられる．
+
+% 一般に，有限次元のクープマン線形モデルは，
+% 取得したデータにを用いて線形化を行うが，
+% 取得したデータに対する近似誤差が小さい場合であっても，
+% 得られた状態係数行列の安定性が保証されるとは限らない．
+% 特に，状態係数行列はモデル誤差補償器のゲイン設計に用いられるため，
+% その安定性は，補償器を構成する上で考慮すべき
+% モデル特性の一つであると考える．
+
+% この問題に対して，Dahdahらは，
+% EDMDに基づくクープマン線形化に，
+% Lyapunov不等式に基づくリアプノフ安定性制約を導入する手法を
+% 提案している\cite{Dahdah2022}．
+% この手法では，状態係数行列に対して
+% 修正Lyapunov不等式を課すことにより，
+% 同定されるクープマン線形モデルのリアプノフ安定性を考慮している．
+
+% そこで本研究では，実機環境におけるモデル誤差補償性能の
+% 向上を目的として，
+% % Dahdah and Forbesによって示された手法のうち，
+% リアプノフ安定性制約を，モデル誤差補償器のゲイン設計に用いる
+% クープマン線形モデルの同定問題へ導入する．
+% さらに，従来の同定手法及びリアプノフ安定性制約を導入した
+% 同定手法から得られたクープマン線形モデルをそれぞれ用いて，
+% モデル誤差補償器を構築する．
+% 両補償器を実機ドローンに適用し，
+% 複数の目標軌道に対する飛行実験を行うことで，
+% クープマン線形モデルへのリアプノフ安定性制約の導入が，
+% 実機における目標軌道追従性能及び
+% モデル誤差補償性能に与える影響を検証する．
+% % 本研究では，クープマン線形化を用いたモデル誤差抑制補償器の
+% % 補償性能の向上のために，
+% % ノミナルとプラントの出力の差のクープマン線形化に対して，
+% % 状態係数行列と入力行列の新しい算出方法を提案し，より高精度な
+% % 目標軌道への追従を可能とするクープマン線形化を用いたモデル誤差補償器の構築を目指す．
+
+% \section{研究意義} 
+% 本研究は，
+%  モデル誤差補償器の設計に用いる
+%  クープマンモデルに対して
+%  リアプノフ安定性を考慮することにより，
+%  実機環境におけるモデル誤差補償性能の変化を
+%  明らかにする点にある． 
+
+% %  従来のEDMDに基づくクープマン線形化では， 
+% %  取得したデータに対する近似精度を基準として
+% %  有限次元の線形モデルを同定するため，
+% %  得られた状態係数行列の安定性は必ずしも保証されない．
+%  本研究で対象とするモデル誤差補償器では，
+%  同定されたクープマンモデルの状態係数行列及び入力行列を
+%  補償ゲインの設計に用いる．
+%  そのため，クープマンモデルの特性は，
+%  単なるモデルの予測精度だけでなく，
+%  補償器の制御性能にも影響を与えると考えられる．
+
+% %  そこで，クープマンモデルの同定段階において
+% %  リアプノフ安定性を明示的に考慮し，
+% %  そのモデルを用いて補償器を構成することで，
+% %  モデル同定と補償器設計との関係を検討する．
+
+%  シミュレーションのみではなく，
+%  実機実験を通して評価することで，
+%  実環境でのモデル誤差や外乱に対する，
+%  リアプノフ安定性を考慮したクープマンモデルが
+%  モデル誤差補償に与える効果を明らかにする．
+
+%  これにより，ドローンの自律飛行制御における
+%  モデル誤差補償器の設計指針の一つを示すとともに，
+%  社会資本点検等への応用に向けた
+%  高精度な軌道追従制御の実現に寄与することを目指す．
+
+% \section{研究目的} 
+% 本研究では， 
+% 実機ドローンにおけるモデル誤差補償性能の向上を目的として，
+% モデル誤差補償器のゲイン設計に用いる
+% クープマンモデルの同定問題に，
+% リアプノフ安定性に基づくリアプノフ安定性制約を導入する．
+
+% 具体的には，従来のEDMDに基づく同定手法によって得られる
+% クープマンモデルと，
+% リアプノフ安定性制約を導入した同定手法によって得られる
+% クープマン線形モデルをそれぞれ用いて，
+% モデル誤差補償器を構築する．
+% その後，両補償器をドローンに適用し，
+% 複数の目標軌道に対する飛行実験を行う．
+
+% 以上の比較により，クープマンモデルへのリアプノフ安定性制約の導入が，
+%  実機ドローンの目標軌道追従性能及び
+%  モデル誤差補償性能に与える影響を明らかにする．
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{研究背景} \label{sec:background}
+%{{{
+
+% 【添削】377–407 「今後さらに増大」「増加することが予想」「困難になる可能性」「求められている」と同じ説明が続く。橋梁の統計と点検周期は残し、390–407行は「道路橋を継続的に点検する必要がある一方，建設分野では就業者の高齢化と若年入職者の減少が進んでいる．このため，点検に必要な人員と作業時間の削減が課題となる．」に圧縮する。人材に関する引用は第1文に残す。
+日本では，高度経済成長期以降に集中的に整備された
+道路，橋梁，トンネル等の社会資本の老朽化が進行している．
+国土交通省によれば，建設後50年以上経過する道路橋の割合は，
+2023年3月時点では約37\%であるのに対し，
+2030年3月には約54\%，2040年3月には約75\%に達すると
+見込まれている\cite{mlitAging2025}．
+このような社会資本の老朽化に伴い，
+安全性を継続的に確保するための点検，診断及び補修の重要性が
+今後さらに増大すると考えられる．
+
+% 【添削】387–389 引用した資料の表題は道路橋定期点検要領。トンネルまで含めるなら対応する出典を示す。橋梁の建設後年数の統計から点検対象の総数の増加までは導けない。
+道路橋やトンネル等については，
+原則として5年に1回の頻度で定期点検を実施することが
+定められている\cite{mlitBridgeInspection2024}．
+したがって，社会資本の維持管理では，
+多数の構造物を一度だけ調査するのではなく，
+一定の周期で継続的に点検し，
+構造物の状態や経年変化を把握する必要がある．
+老朽化した構造物の増加に伴って，
+点検及び維持管理に要する作業量も増加することが予想されるため，
+限られた人的資源の下で点検業務を効率的に実施することが
+重要な課題となっている．
+
+一方，建設分野では就業者の高齢化及び若年入職者の減少が
+進行しており，社会資本の整備及び維持管理を担う人材の
+確保が課題となっている\cite{mlitWhitePaper2025}．
+今後，点検対象となる構造物が増加する一方で，
+維持管理を担う人材の減少が見込まれることから，
+従来と同様の人的資源に依存した方法のみで
+点検業務を継続することは困難になる可能性がある．
+このため，点検作業の省人化及び省力化を進め，
+少ない人員でも継続的な維持管理を可能とする技術が求められている．
+
+% 【添削】409–426 「橋梁等の従来の点検では，橋梁点検車」→「橋梁の近接目視点検には，橋梁点検車や仮設足場を用いる場合がある．」カタログへの掲載と安全性向上の実証を分ける。「ドローンに搭載したカメラを用いれば，点検員が接近しにくい箇所を撮影できる．」
+橋梁等の従来の点検では，
+橋梁点検車，高所作業車及び仮設足場等を用いて
+点検対象に接近し，近接目視によって構造物の状態を
+確認する場合がある\cite{mlitBridgeInspection2024}．
+これらの方法では，構造物の形状や設置環境によって，
+高所での作業，特殊車両の使用，仮設設備の設置及び
+道路の交通規制等が必要となる．
+そのため，点検員の安全確保に加え，
+点検に要する人員，時間及び費用の低減も求められている．
+
+このような背景から，社会資本の点検業務を支援する技術として，
+ロボット，画像計測技術及びドローン等の活用が進められている．
+国土交通省が公開している点検支援技術性能カタログには，
+ドローンに搭載したカメラを用いて橋梁や斜面等の状態を
+計測する技術が掲載されている\cite{mlitInspectionCatalog2026}．
+ドローンを用いることで，人が直接接近することが困難な
+高所や狭所から画像等の情報を取得できるため，
+点検作業の安全性向上及び効率化を図ることができる．
+
+% 【添削】428–435 「類似した位置及び経路から」は不自然。「同じ部位を経時的に比較するには，撮影位置とカメラの向きを点検ごとに再現することが望ましい．本研究では，このうち機体の位置に着目し，所定の目標軌道に対する追従誤差を評価する．」安全性や画像品質は本稿の評価対象に含めない。
+さらに，構造物の状態や経年変化を継続的に評価するためには，
+点検のたびに同一又は類似した位置及び経路から
+計測データを取得することが望ましい．
+そのため，操縦者の技能に依存した手動飛行だけでなく，
+設定された経路に沿ってドローンを自律的かつ高精度に
+飛行させる技術が重要となる．
+以上より，社会資本の点検でドローンを実用化するには，
+安全性と軌道追従性能を備えた自律飛行制御技術が必要である．
+
+%}}}
+
+
+\section{問題設定}
+%{{{
+
+% 【添削】443–452 「有効な手法の一つとして用いられている」は削る。「モデルベース制御では，機体の数理モデルを用いて制御入力を決定する．質量や慣性モーメントの推定誤差，モデル化していない動特性などにより，実機の応答はモデルの予測と異なる．」非線形性だけをモデル誤差の原因としない。
+ドローンの自律飛行制御においては，
+機体の動特性を表す数理モデルに基づいて制御入力を決定する
+モデルベース制御が，有効な手法の一つとして用いられている．
+しかし，ドローンは非線形な動特性を有するため，
+実機の挙動を完全に表現する数理モデルを構築することは困難である．
+システム同定によってノミナルモデルを構築した場合であっても，
+質量や慣性モーメント等の物理パラメータの不確かさや，
+モデル化されていない動特性により，
+ノミナルモデルと実機プラントとの間にはモデル誤差が生じる．
+このモデル誤差は，目標軌道に対する追従性能に影響を及ぼす．
+
+% 【添削】454–477 「同先行研究」→「工藤」。文献欄は単著なので「工藤ら」も原典に合わせる。「工藤は，飛行データから同定したクープマンモデルを用いて補償ゲインを設計した．実機実験における追従誤差の低減量は，シミュレーションでの低減量より小さかった．」比較指標・数値・該当頁を補う。「可能性が考えられる」は削り、原因が未解明である旨を示す。
+この問題に対して，工藤らは，
+クープマン線形化を用いたモデル誤差抑制補償器を設計し，
+モデル誤差に起因する軌道追従性能の低下を抑制することで，
+モデル誤差に対するロバスト性を向上させる手法を提案した
+\cite{kudou}．
+同研究では，励起入力を含む飛行データから
+クープマン線形モデルを同定し，
+得られた状態係数行列及び入力行列に基づいて
+モデル誤差抑制補償器のゲインを設計している．
+さらに，ノミナルモデルと実機プラントとの出力偏差を
+補償器へフィードバックすることにより，
+モデル誤差に起因する軌道追従性能の低下を抑制している．
+
+同先行研究では，シミュレーション及び実機実験の双方において
+モデル誤差抑制補償器による補償効果が確認されたものの，
+実機実験における追従性能の改善量は，
+シミュレーションと比較して限定的であった．
+また，実機における補償性能をさらに向上させるための
+検討事項として，補償ゲインの設計に用いる
+クープマン線形モデルの見直しが挙げられている
+\cite{kudou}．
+このことから，実機データから同定された
+クープマン線形モデルの特性が，
+実機における補償性能に影響を与えた可能性が考えられる．
+
+% 【添削】479–500 初出で「拡張動的モード分解（extended dynamic mode decomposition，EDMD）」とする。「考慮すべきモデル特性の一つであると考えられる」→「EDMDの最小二乗問題には，同定モデルの安定性を保証する制約がない．そこで，状態遷移行列の固有値に制約を課した場合に，補償器を組み込んだ系の追従誤差がどう変化するかを調べる．」ここに第3章の共通モデル仮定の限界も加える。
+一般に，EDMDに基づいて有限次元のクープマン線形モデルを
+データから同定する場合，
+取得したデータに対する近似誤差が小さい場合であっても，
+得られた状態係数行列の安定性が保証されるとは限らない．
+本研究で対象とするモデル誤差抑制補償器では，
+この状態係数行列及び入力行列を
+補償ゲインの設計に用いることから，
+クープマン線形モデルの安定性は，
+補償器を構成する上で考慮すべき
+モデル特性の一つであると考えられる．
+
+この問題に対して，Dahdahらは，
+EDMDに基づくクープマン線形化に，
+リアプノフ安定性制約を導入する手法を
+提案している\cite{Dahdah2022}．
+この手法では，状態係数行列に対して
+修正Lyapunov不等式を課すことにより，
+同定されるクープマン線形モデルのリアプノフ安定性を考慮している．
+
+以上より，実機環境におけるモデル誤差補償性能を向上させるには，
+補償ゲインの設計に用いるクープマン線形モデルの特性，
+特に状態係数行列の安定性を検討する必要がある．
+
+%}}}
+
+
+\section{研究目的}
+%{{{
+
+% 【添削】508–527 ★実機実験を実施するとの記述は2994–2998行と矛盾する。実機への適用は将来の目標とし、本稿の到達点を明記する。末尾に節全体の差し替え案を示す。
+本研究では，
+実機ドローンにおけるモデル誤差補償性能の向上を目的として，
+モデル誤差抑制補償器のゲイン設計に用いる
+クープマン線形モデルの同定問題に，
+リアプノフ安定性制約を導入する．
+
+具体的には，
+従来のEDMDに基づく同定手法によって得られる
+クープマン線形モデルと，
+リアプノフ安定性制約を導入した同定手法によって得られる
+クープマン線形モデルをそれぞれ用いて，
+モデル誤差抑制補償器を構築する．
+その後，両補償器を実機ドローンに適用し，
+複数の目標軌道に対する飛行実験を行う．
+
+以上の比較により，
+クープマン線形モデルへのリアプノフ安定性制約の導入が，
+実機ドローンの目標軌道追従性能及び
+モデル誤差補償性能に与える影響を明らかにし，
+モデルの安定性を考慮した補償器の設計指針を得る．
+
+%}}}
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% 【添削】535–546 ★本文は全7章。第6章の誤差系の直接同定が丸ごと抜けている。「第1章は」→「第1章では」。章番号はラベル参照にすると変更に強い。
+\section{本論文の構成}
+本論文は全6章から成る．
+第1章は，本研究の背景および問題設定について示す．
+第2章では，本研究で制御対象とするドローンのモデルについて説明する．
+第3章では，本研究で用いるクープマン線形化および
+モデル誤差抑制補償器の理論について整理する．
+第4章では，リアプノフ安定性制約を付加した
+クープマン線形化をドローンの飛行データに適用し，
+状態遷移行列の固有値分布および安定性について示す．
+第5章では，シミュレーションによる飛行追従性能の比較結果および
+その考察について示す．
+第6章では，本研究で得られた結論および今後の課題についてまとめる．
+
+
+\chapter{制御対象}
+
+% 【添削】551–555 ★「右手慣性座標系」は機体固定系に対して不適切。「観測座標系 L を地面に固定した右手系とし，慣性系とみなす．機体座標系 Q は機体の質量中心を原点とし，機体に固定した右手系とする．」図の軸方向と照合する。
+本章では，本研究で用いた制御対象\cite{HL_sekiguchiT}について説明する．
+まず機体座標系，観測座標系をFig.~\ref{fig:quadcopta}に示す．
+機体座標系は，機体の質量中心を原点とした右手慣性座標系とし，
+各単位ベクトルを$\bm{Q} = \{e_1, e_2, e_3\}$，
+観測座標系$\bm{L} = \{e_x, e_y, e_z\}$とする．
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=80mm]{image/quadcopta.pdf}
+    \caption{Body-fixed and inertial coordinate frames of the quadcopter}
+    \label{fig:quadcopta}
+\end{figure}
+
+% 【添削】564–599 「ダイナミクスモデル」→「運動方程式」。位置と速度は「機体の質量中心の位置と速度を観測座標系で表したベクトル」とする。R の変換方向を明記し、機体第3軸を観測系で表すなら R e₃ とする。g は正のスカラー、重力加速度ベクトルは −g e_z。ロータの駆動トルク τᵢ と負荷トルク Mᵢ を定義する。
+ここで，クアッドコプタのダイナミクスモデルは式(\ref{eq:dorone-position})～
+式(\ref{eq:drone_constant_inertia_matrix})のように与えられる．
+
+\begin{equation}
+    \dot{\boldsymbol{p}} = \boldsymbol{v}
+    \label{eq:dorone-position}
+\end{equation}
+
+\begin{equation}
+    \dot{\boldsymbol{v}} = -g \boldsymbol{e}_z + \frac{T}{m} \boldsymbol{R} \boldsymbol{e}_z
+    \label{eq:dorone_velo}
+\end{equation}
+
+\begin{equation}
+    \dot{\boldsymbol{R}} = \boldsymbol{R} \hat{\boldsymbol{\Omega}}
+    \label{eq:dorone_lotate}
+\end{equation}
+
+\begin{equation}
+    \bm{I}_b \dot{\boldsymbol{\Omega}} = -\hat{\boldsymbol{\Omega}} I_b \boldsymbol{\Omega} + \boldsymbol{\tau}_b
+    \label{eq:dorone_torque}
+\end{equation}
+
+\begin{equation}
+    \bm{I}_r \dot{\omega}_i = \tau_i - M_i
+    \label{eq:drone_constant_inertia_matrix}
+\end{equation}
+
+$\bm{p} = \{x_b, y_b, z_b\}^T$および$\bm{v} = \{v_x, v_y, v_z\}^T$は
+$L$を用いて表現される$Q$の並進位置と速度である．
+またクアッドコプタの姿勢は回転行列$R \in SO(3)$で表現され，
+% 【添削】595–615 ★「Ω̂は…角速度ベクトル」「このΩ̂は…歪対称行列」が矛盾。「機体座標系で表した機体の角速度を Ω=[Ω₁,Ω₂,Ω₃]ᵀ とする．Ω̂ は任意の3次元ベクトル v に対して Ω̂v=Ω×v を満たす歪対称行列である．」ロータ回転速度には ωᵢ を用い、姿勢運動の式と観測量表では機体角速度を Ωᵢ に統一する。
+$\bm{\omega}$は機体座標の角速度ベクトルである．
+さらに，$m$はクアッドコプタの質量，$\bm{g}$は重力加速度を表し，
+$\bm{I}_b$は機体座標の対称な定数慣性行列を表す．
+$I_r$は，各ロータの慣性モーメントを表し，
+$\omega$は機体座標系で，各ロータの回転速度を表す．
+%
+%
+$\hat{\Omega}$は$Q$で表される機体座標の角速度ベクトルである．
+この$\hat{\Omega}$は${\Omega}=\{\Omega_1, \Omega_2, \Omega_3\}^T$で表される
+歪対称行列であり，式（\ref{eq:omega_waitaisyou}）のように表される．
+
+\begin{equation}
+\label{eq:omega_waitaisyou}
+\hat{\Omega}=
+\begin{bmatrix}
+0 & -\Omega_3 & \Omega_2 \\
+\Omega_3 & 0 & -\Omega_1 \\
+-\Omega_2 & \Omega_1 & 0
+\end{bmatrix}
+\end{equation}
+
+% 【添削】616–648 ★「各ロータから発生する総推力を T₁」→「第 i ロータの推力を Tᵢ（i=1,…,4）とすると，総推力は T=ΣᵢTᵢ である．」現稿は推力が回転速度の1乗、ロール・ピッチトルクが2乗。Tᵢ=bωᵢ² を採用する場合は T=bΣᵢωᵢ²。Mᵢ=kωᵢ² ならヨートルクの係数 bk と整合しない。k が反トルク係数か推力に対する比かを単位とともに定義する。
+各ロータを表す番号$i$を用いてクアッドコプタの4つの各ロータから発生する総推力を$T_1 \{i=1,2,3,4\}$とする．
+総推力$T$は次式で表される．
+
+\begin{equation}
+    T = b \sum_{i=1}^{4} \omega_i
+    \label{eq:total_T}
+\end{equation}
+
+\begin{equation}
+    M_i = k\omega_i^2
+    \label{eq:M_i}
+\end{equation}
+
+また，ロータによって発生する機体のトルク$\bm{\tau}$は，
+機体座標の原点からロータまでの距離$l$，
+空気抵抗やプロペラの半径や形状などに依存するパラメータ$k$を用いて
+次式で表される．
+
+\begin{equation}
+   \bm{\tau}_b = 
+    \begin{bmatrix}
+   \tau_{b1} \\
+   \tau_{b2} \\
+   \tau_{b3} 
+    \end{bmatrix}
+    =
+    \begin{bmatrix}
+      bl(\omega^2_2-\omega^2_4)/\sqrt{2}\\
+      bl(\omega^2_3-\omega^2_1)/\sqrt{2}\\
+      bk(\omega^2_2+\omega^2_4-\omega^2_1-\omega^2_3)
+    \end{bmatrix}
+    \label{eq:matrix_A_bracket}
+\end{equation}
+
+
+% 【添削】651–675 ★状態ベクトル外側の転置が抜けている。x=[pᵀ,qᵀ,vᵀ,Ωᵀ]ᵀ，q=[φ,θ,ψ]ᵀ とする。「ZYXオイラー角を用い，φ，θ，ψ をそれぞれロール角，ピッチ角，ヨー角とする．」cos θ=0 で特異となる。ロータの運動方程式を示した後、12状態に回転速度を含めない理由も必要。
+次にクアッドコプタのモデルを状態空間で表現するために，
+状態ベクトルを式（\ref{eq:state}）のように定義する．
+
+\begin{equation}
+  \bm{x}=
+  \begin{bmatrix}
+    \bm{p}^T & \bm{q}^T & \bm{v}^T & \bm{\omega}^T
+  \end{bmatrix}
+  \label{eq:state}
+\end{equation}
+
+ここで，姿勢角$\bm{q}=[\phi,\theta,\psi]$は一般にそれぞれ
+ロール角，ピッチ角，ヨー角と呼ばれているZYXオイラー角である．
+このとき姿勢角を時間微分した$\dot{\bm{q}}$は角速度$\omega$を用いて
+次式で表すことができる．
+
+\begin{equation}
+  \dot{\bm{q}}=
+  \begin{bmatrix}
+    \omega_1+\omega_3\cos\phi \tan\theta +\omega_2\sin\phi \tan\theta \\
+    \omega_2\cos\phi -\omega_3\sin\phi \\
+    (\omega_3\cos\phi+\omega_2\sin\phi)/\cos\theta 
+  \end{bmatrix}
+\end{equation}
+
+% 【添削】676–682 「e₁,e₂,e₃を軸周りの」→「各軸 eᵢ まわりの回転行列を Rᵢ とすると，R=R₃(ψ)R₂(θ)R₁(φ) である．」。「以上より」「以下の式」「表現される」の重複は「以上をまとめると，状態方程式は次式となる．」で足りる。
+また，オイラー角を用いた回転行列$\bm{R}$は$e_1,e_2,e_3$を軸周りの
+回転行列$\bm{R}_1,\bm{R}_2,\bm{R}_3$を用いて次式で求めることができる．
+\begin{equation}
+  \bm{R} = \bm{R}_3\bm{R}_2\bm{R}_1
+\end{equation}
+
+以上より，クアッドコプタの状態方程式は以下の式（\ref{eq:drone-state}）～式（\ref{eq:drone-state-tu}）で表現される．
+% 【添削】683–727 ★T_u の第2行は符号が −,+,−,−、第3行は +,−,+,+。等推力を代入すると両行がゼロにならず、前掲のトルク式と矛盾する。第1行も前式がロータ2と4だけの差である点と合わない。機体図、番号、回転方向から配分行列を再導出し、等推力時と各ロータ単独時を検算する。γ が未定義。個別推力を入力とするならその係数の要否も確認する。
+
+\begin{equation}
+  \dot{\bm{x}}=\bm{F}(\bm{x})+\bm{G}(\bm{x})\bm{u}
+  \label{eq:drone-state}
+\end{equation}
+% 単位クォータニオンを用いた回転行列$\bm{R}$は
+\begin{equation}
+  \bm{F}(\bm{x})=
+  \begin{bmatrix}
+    \bm{v}\\
+    \dot{\bm{q}}\\
+    -ge_z\\
+    -\bm{I}_b^{-1}\hat{\bm{\Omega}}\bm{I}_b \bm{\Omega} 
+  \end{bmatrix}
+  \label{eq:drone-state-fx}
+\end{equation}
+
+\begin{equation}
+  \bm{G}(\bm{x})=
+  \begin{bmatrix}
+    \bm{0}_{3\times4}\\
+    \bm{0}_{3\times4}\\
+    \gamma \bm{R}e_z/m[1,1,1,1]\\
+    \bm{T}_u
+  \end{bmatrix}
+  \label{eq:drone-state-gx}
+\end{equation}
+
+\begin{equation}
+  \bm{T}_u=
+  \begin{bmatrix}
+  \frac{l}{\sqrt{2}I_{b1}} & \frac{l}{\sqrt{2}I_{b1}} & -\frac{l}{\sqrt{2}I_{b1}} & -\frac{l}{\sqrt{2}I_{b1}}\\
+  -\frac{l}{\sqrt{2}I_{b2}} & \frac{l}{\sqrt{2}I_{b2}} & -\frac{l}{\sqrt{2}I_{b2}} & -\frac{l}{\sqrt{2}I_{b2}}\\
+  \frac{k}{I_{b3}} & -\frac{k}{I_{b3}} & \frac{k}{I_{b3}} & \frac{k}{I_{b3}}
+\end{bmatrix}
+  \label{eq:drone-state-tu}
+\end{equation}
+
+% 【添削】721–727 第6章の入力は総推力と3軸トルク。同じ u で異なる量を指している。個別推力を f_r、合力・トルクを u とし、u=D f_r の D を示す。T_u は慣性行列の逆を含むため、そのままトルク配分行列にはできない。
+ここで，入力$\bm{u}$は各ロータで発生する推力であり式(\ref{eq:drone-input})で表される．
+\begin{equation}
+  \bm{u}=
+\begin{bmatrix}
+T_1 & T_2 & T_3 & T_4
+\end{bmatrix}^T
+\label{eq:drone-input}
+\end{equation}
+
+
+
+
+
+
+
+
+
+\chapter{理論}
+
+
+
+\section{クープマン線形化(Koopman Linearization)}
+% クープマン線形化とは，非線形なダイナミクスを，
+% 観測量を用いて無限次元空間にリフトすることで
+% 線形システムとして表現し，それを有限次元で近似する手法である．
+
+% 【添削】747–775 「観測量 f を要素に持った空間…は無限次元空間になる」は根拠がない。「状態空間 X 上の複素数値関数を観測量と呼ぶ．観測量からなる関数空間 F を選び，f∈F に対して Uf=f∘T と定義する．」F が作用で閉じる仮定を明記する。
+クープマン線形化\cite{Susuki2022Control}とは，
+非線形システムの状態そのものではなく，
+状態の関数である観測量の時間発展を
+クープマン作用素\cite{Susuki2017Analysis}によって記述することで線形化する手法である．
+クープマン作用素は一般に無限次元であるため，
+実際には有限個の観測量を選択し，
+その作用を有限次元行列によって近似するクープマン近似線形化を行う．
+
+\vspace{\baselineskip} % ここで1行分空く
+
+次式で記述される非線形離散時間システムについて考える．
+\begin{equation}
+\begin{aligned}
+\bm{x}[k+1] &= \bm{T} (\bm{x}[k])+G(\bm{x}[k])\bm{u}[k],
+\qquad \bm{x} \in \mathbb{X} 
+\end{aligned}
+\label{eq:nonlinear_input_system}
+\end{equation}
+\noindent
+ここで，$\bm{x}[k]$ は離散時間$k$における有限次元の状態を表し，
+$\bm{T}$は有限次元の状態空間$\mathbb{X}$
+における非線形な状態遷移関数を表す．
+次に，この状態空間$\mathbb{X}$から複素数$\mathbb{C}$へ送る
+関数$f$を導入し，観測量と呼ぶ．
+
+以下において，観測量$f$を要素に持った空間を\(\mathcal{F}\)と表すと，
+\(\mathcal{F}\)は無限次元空間になる．
+ここで，空間\(\mathcal{F}\)上で観測量$f$から新しい観測量へ写像する作用素
+\(\bm{U}\)を式（\ref{eq:koopman_def}）と定義する．
+
+\begin{equation}
+  (\bm{U} f)(\bm{x}[k]) := f\bigl(\bm{T}(\bm{x}[k])\bigr)
+    \label{eq:koopman_def}
+\end{equation}
+\noindent
+このとき式（\ref{eq:nonlinear_input_system}）の写像
+$\bm{T}$の下での観測量の時間発展$f(\bm{x}[k])$は以下のように
+表現できる．
+
+\begin{equation}
+\begin{aligned}
+  f(\bm{x}[k]) &= f(\bm{T}(\bm{x}[k-1]))\\
+  &= (\bm{U}f)(\bm{x}[k-1])\\
+  &= (\bm{U}^2f)(\bm{x}[k-2])\\
+  &= \cdots = (\bm{U}^k f)(\bm{x}[0])
+\label{ftimeevoltuin}
+\end{aligned}
+\end{equation}
+\noindent
+% 【添削】796–817 「作用素は…扱うことが可能となる」は主語が合わない。「状態遷移写像 T が非線形であっても，U は観測量に対して線形に作用する．」U(af+bg)=aUf+bUg を示す。「時間 k を h>0 に固定」は削り、離散時間の1ステップに統一する。
+この作用素$\bm{U}$は，写像$\bm{T}$のもとで観測量$f$の時間発展を表し，
+クープマン作用素と呼ばれる．
+クープマン作用素$\bm{U}$は，無限次元の関数空間で作用するものの，
+式(\ref{eq:nonlinear_input_system})で表される
+有限次元で非線形なシステムを，線形なシステムとして
+扱うことが可能となる．
+
+次に実データを扱う状況を想定し，
+観測量の有限集合を
+$\{ f_i\in\mathcal{F}:i= 1,\cdots , N \}$
+と設定する．
+ここで，式(\ref{eq:nonlinear_input_system})に対する
+クープマン作用素$\bm{U}^h$において
+時間$k$を$h > 0$に固定する．
+このとき，クープマン作用素$\bm{U}^h$の観測量$f_i$への作用は，
+以下に示す有限個の線形結合で近似される．
+
+\begin{equation}
+\bm{U}^{\mathrm{h}} f_i \sim \sum_{j=1}^{N} a_{ij} f_j, \quad a_{ij} \in \mathbb{C}
+\label{eq:koopman_sayou}
+\end{equation}
+\noindent
+% 【添削】818–863 ★「時間発展 ż」は連続時間微分。離散時間では「次時刻の観測量ベクトル z[k+1]」とする。入力導入前に Bu が現れる。まず z[k+1]≈Az[k]、次に「各サンプリング区間で入力を一定に保ち，入力に関して線形な近似モデル z[k+1]≈Az[k]+Bu[k] を採用する．」零次ホールドだけからこの形は導けない。
+観測量$f$に対し，状態変数$x[k]$を与えて得る新しい変数
+$\bm{z}$を以下の式により導入する．
+
+\begin{equation}
+\bm{z}_{\mathrm{k}} := [f_1(\bm{x}_{\mathrm{k}}), f_2(\bm{x}_{\mathrm{k}}), \dots, f_{\mathrm{N}}(\bm{x}_{\mathrm{k}})]^{\top} := \bm{f}(\bm{x}_{\mathrm{k}})
+\label{eq:state_observable_vector}
+\end{equation}
+\noindent
+このとき，$\bm{z}$の時間発展$\dot{\bm{z}}$は次式で表される．
+
+\begin{equation}
+\begin{aligned}
+\bm{z}^+ &:= [(U^{\mathrm{h}} f_1)(\bm{x}), \dots, (U^{\mathrm{h}} f_N)(\bm{x})]^{\top} = \mathrm{A}\bm{z} \\
+\mathrm{A} &:= \{a_{ij}\} \in \mathbb{C}^{N \times N}
+\end{aligned}
+\label{eq:koopman_matrix_approximation}
+\end{equation}
+\noindent
+ここで$\bm{z}^+$は時間$h$だけ進んだ観測量を意味している．
+また上式は，時刻$k$に関する離散時間線形系として以下の式で表される．
+
+\begin{equation}
+  \bm{z}[k+1] = \bm{A}\bm{z}[k] + \bm{Bu}[k]
+\label{linersystem}
+\end{equation}
+\noindent
+入力$u[k]$が$0$次ホールドで生成される定数であるとし，
+定数$u$をパラメータとして有するクープマン作用素$U^h_u$の$f_i$への作用を
+以下のように近似する．
+
+\begin{equation}
+\bm{U}^{\mathrm{h}}_u f_i \sim \sum_{j=1}^{N} a_{ij} f_j + b_iu
+\label{eq:koopman_sayou_withinput}
+\end{equation}
+\noindent
+
+
+
+ここで，入力が$m$次元のベクトル$\bm{u}$の場合，
+離散時間線形系は
+入力$\bm{u}$の$z$への作用を$\bm{B}$として次式のように近似することが可能である．
+% この近似に基づき，離散時間線形系として以下の式を得る．
+
+\begin{equation}
+  \bm{z}[k+1] = \bm{A}\bm{z}[k] + \bm{Bu}[k]
+\label{linersystem_withinput}
+\end{equation}
+
+
+% 【添削】867–896 「時間発展 x[k]」→「観測量ベクトルから状態を再構成するため，出力行列 C を導入する．」同時刻の実測状態をリフトして戻すなら「再構成値」。「式（…）行列」→「式（…）の行列」。データ対の番号と時刻 k を区別し、第 i 列の yᵢ が次状態であることを定義する。
+ここで，式（\ref{linersystem_withinput}）の時間発展$x[k]$を
+次式で表す．
+
+\begin{equation}
+  \begin{aligned}
+  \bm{z}[k+1] &= \bm{Az}[k] + \bm{Bu}[k]\\
+  \hat{\bm{x}}[k] &= \bm{C}\bm{z}[k]
+\label{linerdinamix}
+  \end{aligned}
+\end{equation}
+\noindent
+ここで，$\hat{x}[k]$は$\bm{x}[k]$の予測値である．
+式（\ref{linerdinamix}）行列$\bm{A,B,C}$を推定するために
+次のデータセットが取得されているとする．
+
+    \begin{equation}
+    \left\{
+    \begin{aligned}
+    \bm{X} &= [\, \bm{x}_1, \bm{x}_2, \ldots, \bm{x}_{k} \,] \\
+    \bm{Y} &= [\, \bm{y}_1, \bm{y}_2, \ldots, \bm{y}_{k} \,] \\
+    \bm{U} &= [\, \bm{u}_1, \bm{u}_2, \ldots, \bm{u}_k \,]
+    \end{aligned}
+    \right.
+    \label{eq:dataset_def}
+    \end{equation}
+\noindent
+ここで，$\bm{X}$は現時刻の状態，$\bm{Y}$は入力$\bm{U}$を加えた後の
+次の状態を表す．
+これらのデータセットに観測量$\bm{f}$を作用させることで，
+リフトした状態 $\bm{X}_{\mathrm{lift}}$ ，$\bm{Y}_{\mathrm{lift}}$ を構成する．
+
+
+\begin{equation}
+    \left\{
+    \begin{aligned}
+        \bm{X}_{\mathrm{lift}} &= [\, \bm{f}(\bm{x}_1),\, \bm{f}(\bm{x}_2),\, \ldots,\, \bm{f}(\bm{x}_{k}) \,] \\
+        \bm{Y}_{\mathrm{lift}} &= [\, \bm{f}(\bm{y}_1),\, \bm{f}(\bm{y}_2),\, \ldots,\, \bm{f}(\bm{y}_{k}) \,]
+    \end{aligned}
+    \right.
+    \label{eq:Xliftprime_def}
+\end{equation}
+      % \item 行列$\bm{A}$,$\bm{B}$を求める．\par
+\noindent
+% 【添削】910–955 疑似逆行列で得るのは最小二乗解の一つ。列の従属性がある場合に一意とは限らない。以降で実行列の転置を使うため、ここで本研究の観測量を実数値に限ると明記する。小見出し「…のための準備」→「EDMDの最小二乗問題の行列不等式による表現」。
+式(\ref{eq:koopman_lift_opt})に示す最小化問題を解くことで，
+$\bm{A}$と$\bm{B}$を推定する．
+    
+    \begin{equation}
+    \min_{A,B}  \ \left\| \mathbf{Y}_{\mathrm{lift}} - \bm{A} \bm{X}_{\mathrm{lift}} - \bm{B} \mathbf{U} \right\|_{F}^2
+    \label{eq:koopman_lift_opt}
+\end{equation}
+\noindent
+    ここで，$\|\cdot\|_{F}$はフロベニウスノルムを表す．
+    解析解は式(\ref{eq:AB_solution})に示すようになる．
+
+    \begin{equation}
+    [\bm{A} \quad \bm{B}] =
+    \mathbf{Y}_{\mathrm{lift}}
+    \begin{bmatrix}
+    \mathbf{X}_{\mathrm{lift}} \\
+    \mathbf{U}
+    \end{bmatrix}^{\dagger}
+    \label{eq:AB_solution}
+    \end{equation}
+\noindent
+  % \item 行列$\bm{C}$を求める．\par
+    ここで，$[\cdot]^{\dagger}$はMoore--Penroseの疑似逆行列を表す．
+
+  式(\ref{eq:C_opt})に示す最小化問題を解くことで，行列$\bm{C}$を求める．
+  
+    \begin{equation}
+    \min_{C}\ \| \bm{X} - \bm{C}\, \bm{X}_{\mathrm{lift}} \|_{F}
+    \label{eq:C_opt}
+    \end{equation}
+    解析解は式(\ref{eq:C_solution})に示すようになる．
+    \begin{equation}
+    \bm{C} = \bm{X}\, (\bm{X}_{\mathrm{lift}})^{\dagger}
+    \label{eq:C_solution}
+    \end{equation}
+
+
+
+
+
+
+
+
+% \subsection{EDMDによるクープマン線形モデルの同定}
+% \subsection{EDMDによるリアプノフ安定性を付加したクープマンモデルの同定}
+\subsection{リアプノフ制約付きEDMDのための準備}
+\label{subsubsec:edmd_lmi_form}
+
+% 【添削】958–1022 ★M=[A B] と定義したのに二次項だけ K が現れる。標本数を n として J(M)=‖Y_lift−MΩ‖²_F/n=c−2tr(MGᵀ)+tr(MHMᵀ)。元の目的関数を n で割った理由も書く。機体角速度とデータ行列の Ω は記号を分ける。
+後述するリアプノフ安定性条件を同定問題へ組み込むため，
+新しく\(\Omega\)と\(M\)を式(\ref{eq:edmd_compact_notation})のように定義し，
+式\eqref{eq:koopman_lift_opt}を行列不等式を用いた形へ書き換える\cite{Dahdah2022}．
+
+\begin{equation}
+  \bm{\Omega}
+  =
+  \begin{bmatrix}
+    \bm{X}_{lift}\\
+    \bm{U}
+  \end{bmatrix},
+  \qquad
+  \bm{M}
+  =
+  \begin{bmatrix}
+    \bm{A} & \bm{B}
+  \end{bmatrix}
+  \label{eq:edmd_compact_notation}
+\end{equation}
+
+
+\begin{equation}
+  \begin{aligned}
+    \bm{G}
+    &=
+    \frac{1}{{k}}
+    \bm{Y}_{lift}\bm{\Omega}^{\top},
+    \\
+    \bm{H}
+    &=
+    \frac{1}{{k}}
+    \bm{\Omega}\bm{\Omega}^{\top}
+    =
+    \bm{L}\bm{L}^{\top},
+    \\
+    c
+    &=
+    \frac{1}{{k}}
+    \operatorname{tr}
+    \left(
+      \bm{Y}_{lift}\bm{Y}_{lift}^{\top}
+    \right).
+  \end{aligned}
+  \label{eq:edmd_gram_matrices_revised}
+\end{equation}
+ここで，$\operatorname{tr}(\cdot)$は行列の対角成分の和であり，
+$\bm{L}$は$\bm{H}=\bm{L}\bm{L}^{\top}$を満たす行列である．
+これらを用いると，目的関数は
+\begin{equation}
+  J(\bm{M})
+  =
+  c
+  -
+  2\operatorname{tr}
+  \left(
+    \bm{M}\bm{G}^{\top}
+  \right)
+  +
+  \operatorname{tr}
+  \left(
+    \bm{K}\bm{H}\bm{M}^{\top}
+  \right)
+  \label{eq:edmd_trace_expression_revised}
+\end{equation}
+と表される．
+
+% 【添削】1024–1074 ★ブロック行列の右下は L の列数 r に対応する単位行列 I_r。厳密不等号では境界の最小値を達成できない。等価な定式化には tr(W)≤ν，[[W,ML],[LᵀMᵀ,I_r]]⪰0 を使える。Schur補元により W⪰MHMᵀ。数値上の余裕は別に記述する。
+さらに，補助変数$\bm{W}$および$\nu$を導入すると，
+制約を設けていないときは次の最適化問題と等価に表すことができる．
+
+
+\begin{subequations}
+\label{eq:edmd_lmi_problem_revised}
+\begin{align}
+  \min
+  \quad&
+  J(\bm{M},\bm{W},\nu)
+  =
+  c
+  -2\operatorname{tr}
+  \left(
+    \bm{M}\bm{G}^{\top}
+  \right)
+  +\nu,
+  \label{eq:edmd_lmi_objective_revised}
+  \\
+  \text{subject to}
+  \quad&
+  \operatorname{tr}(\bm{W})
+  <
+  \nu,
+  \label{eq:edmd_lmi_trace_revised}
+  \\
+  &
+  \bm{W}
+  >
+  \bm{0},
+  \label{eq:edmd_lmi_positive_revised}
+  \\
+  &
+  \begin{bmatrix}
+    \bm{W}
+    &
+    \bm{M}\bm{L}
+    \\
+    \bm{L}^{\top}\bm{M}^{\top}
+    &
+    1
+  \end{bmatrix}
+  >
+  \bm{0}.
+  \label{eq:edmd_lmi_matrix_revised}
+\end{align}
+\end{subequations}
+
+
+この表現を用いることで，安定性などの条件を行列不等式として
+追加しやすくなる．
+
+\subsection{リアプノフ制約付きEDMD}
+\label{subsec:lyapunov_constrained_edmd_revised}
+
+EDMDはデータに対する近似誤差を小さくする方法であり，
+同定された行列$\bm{A}$の安定性までは考慮していない．
+そのため，元の非線形システムが安定であっても，
+データ数，観測ノイズ，観測量の選び方などによっては，
+$\bm{A}$が不安定となる場合がある．
+この問題を避けるため，本研究ではEDMDの最適化問題に
+離散時間リアプノフ不等式を加える．
+
+% 【添削】1087–1113 ★「最大固有値の絶対値」→「固有値の絶対値の最大値（スペクトル半径）」。P≻0，AᵀPA−ρ̄²P≺0 なら ρ(A)<ρ̄<1。固定した ρ̄ に対する条件は通常の漸近安定性より強い。保証の対象は制約を課した無入力線形系である。
+状態係数行列$\bm{A}$が表す離散時間線形システムの
+内部ダイナミクスが漸近安定となる条件は，
+ある対称正定値行列$\bm{P}$が存在し，
+次式を満たすことである．
+
+\begin{subequations}
+\label{eq:modified_lyapunov_conditions}
+\begin{align}
+  \bm{P}
+  &>
+  \bm{0},
+  \\
+  \bm{A}^{\top}\bm{P}\bm{A}
+  -
+  \bar{\rho}^{\,2}\bm{P}
+  &<
+  \bm{0},
+  \qquad
+  0<\bar{\rho}<1.
+\end{align}
+\end{subequations}
+
+ここで，$\bar{\rho}$は状態係数行列$\bm{A}$の
+固有値の絶対値の上限を指定する定数である．
+式(\ref{eq:modified_lyapunov_conditions})を満たすことで，
+$\bm{A}$の最大固有値の絶対値は$\bar{\rho}$以下に制約され，
+同定されるクープマン線形モデルのリアプノフ安定性が保証される．
+
+% 【添削】1115–1209 Schur補元による変形では P=Pᵀ を明示し、左下は PA と書く。1149–1151行「最適化問題は以下のように得る」→「以上より，リアプノフ制約付きEDMDを次の最適化問題として定式化する．」再掲式の K もすべて M に、右下の 1 も I_r に直す。LQRゲイン K と区別する。
+次に，式(\ref{eq:modified_lyapunov_conditions})を
+EDMDの最適化問題へ組み込むため，
+Schur補元を用いて行列不等式へ変換する．
+$\bm{P}>\bm{0}$より，次式を得る．
+\begin{equation}
+\begin{aligned}
+  \bm{A}^{\top}\bm{P}\bm{A}
+  -
+  \bar{\rho}^{\,2}\bm{P}
+  &<
+  \bm{0}
+  \\
+  &\Longleftrightarrow
+  \begin{bmatrix}
+    \bar{\rho}\bm{P}
+    &
+    \bm{A}^{\top}\bm{P}
+    \\
+    \bm{P}^{\top}\bm{A}
+    &
+    \bar{\rho}\bm{P}
+  \end{bmatrix}
+  >
+  \bm{0},
+  \qquad
+  \bm{P}>\bm{0}.
+\end{aligned}
+\label{eq:lyapunov_schur_complement}
+\end{equation}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%5
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%5
+以上より，クープマン線形化について，
+EDMDのリアプノフ安定性制約付きの
+最適化問題は以下のように得る．
+
+\begin{equation}
+\begin{aligned}
+  \min
+  \quad&
+  J(\bm{K},\nu,\bm{W},\bm{P};\bar{\rho})
+  =
+  c
+  -
+  2\operatorname{tr}
+  \left(
+    \bm{K}\bm{G}^{\top}
+  \right)
+  +
+  \nu
+  \\
+  \mathrm{s.t.}
+  \quad&
+  \operatorname{tr}(\bm{W})
+  <
+  \nu,
+  \qquad
+  \bm{W}
+  >
+  \bm{0},
+  \qquad
+  \begin{bmatrix}
+    \bm{W}
+    &
+    \bm{K}\bm{L}
+    \\
+    \bm{L}^{\top}\bm{K}^{\top}
+    &
+    1
+  \end{bmatrix}
+  >
+  \bm{0},
+  \\
+  &
+  \bm{P}
+  >
+  \bm{0},
+  \qquad
+  \begin{bmatrix}
+    \bar{\rho}\bm{P}
+    &
+    \bm{A}^{\top}\bm{P}
+    \\
+    \bm{P}^{\top}\bm{A}
+    &
+    \bar{\rho}\bm{P}
+  \end{bmatrix}
+  >
+  \bm{0}.
+\end{aligned}
+\label{eq:lyapunov_constrained_edmd}
+\end{equation}
+
+% 【添削】1210–1249 「式…はBMI」→「この最適化問題は A と P の積を含む双線形行列不等式を制約に持つ．」P の更新は実行可能解を求めるのか目的関数を持つのか示す。「十分小さく」は停止判定式、許容値、最大反復数に置換。ρ̄，ε，ソルバ、収束状況を併記する。大域最適性を前提にしない。
+ただし，式(\ref{eq:lyapunov_constrained_edmd})には，
+最適化変数である$\bm{A}$と$\bm{P}$の積が含まれるため，
+この条件は$\bm{A}$と$\bm{P}$に関して
+双線形行列不等式
+（Bilinear Matrix Inequality: BMI）となる．
+
+\subsection{最適化問題の解法}
+\label{subsubsec:lyapunov_edmd_solution_revised}
+
+前節で示した式(\ref{eq:lyapunov_constrained_edmd})は，
+最適化変数$\bm{A}$と$\bm{P}$の積を含むBMIであり，
+そのままでは凸最適化問題として扱うことができない．
+そこで本研究では，Dahdahらが示した手法に基づき，
+$\bm{A}$と$\bm{P}$の一方を固定して他方を求める
+交互最適化を用いる．
+具体的な手順を以下に示す．
+\begin{enumerate}
+  \item
+    $\bm{P}$の初期値を$\bm{P}=\bm{I}$とする．
+  \item
+    $\bm{P}$を固定し，式\eqref{eq:lyapunov_constrained_edmd}を
+    $\bm{A}$，$\bm{B}$，$\bm{W}$および$\nu$について解く．
+  \item
+    得られた$\bm{A}$を固定し，
+    式\eqref{eq:lyapunov_constrained_edmd}を満たす$\bm{P}$を求める．
+  \item
+    目的関数値の変化が十分小さくなるまで，
+    手順2と手順3を繰り返す．
+\end{enumerate}
+一方の行列を固定した各部分問題は，
+線形行列不等式（linear matrix inequality; LMI）を含む
+凸最適化問題として扱うことができる．
+
+なお，実際の数値計算では厳密不等式を直接扱うことができないため，
+正の微小値$\varepsilon$を用いて，
+$\bm{W}\geq\varepsilon\bm{I}$等の
+半正定値制約として実装する．
+以降，通常のクープマン線形化によって得られたモデルをKL(Koopman Linearization)，
+リアプノフ安定性(Lyapunov stability)制約を付加したクープマン線形化によって
+得られたモデルをLYKLと表記する．
+
+
+% 【添削】1252–1283 「ロバスト性の向上に特化」は具体性に欠ける。「モデル誤差抑制補償器（MEC）は，プラントとノミナルモデルの出力差を用いてプラントへの入力を補正する．」岡島の文献をここで引用する。「本研究では，コントローラには」→「基本制御器には，階層型線形化（HL）に基づく線形二次レギュレータ（LQR）を用いる．」基本制御器と補償ゲインの設計を区別する。
+\section{モデル誤差抑制補償器(Model Error Compensator, MEC)}
+モデル誤差抑制補償器(MEC)は制御対象のモデル誤差
+の補償およびロバスト性の向上に特化した補償器である．
+本手法は，プラントの出力$y_p$とノミナルモデルの出力$y_n$の差をフィードバックし，
+誤差補償器$D$を用いて補償入力$\Delta u$を算出する．
+これにより制御対象の動特性をモデルの動特性に近づける構造を持つ．
+このときの補償入力$\Delta u$とプラントへの入力$u$を式(\ref{eq:delta_u})，(\ref{eq:u})に示す．
+また，MECの基本構造をFig.~{\ref{fig:MEC}}に示す．
+
+\begin{equation}
+\Delta u = D(y_p-y_n)
+\label{eq:delta_u}
+\end{equation}
+
+\begin{equation}
+u = u_n - \Delta u
+\label{eq:u}
+\end{equation}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=80mm]{image/mec.pdf}
+    \caption{Structure of MEC}
+    \label{fig:MEC}
+\end{figure}
+本研究では，コントローラには，階層型線形化（HL）に基づく
+LQRを用いる．
+% 以降，通常のクープマン線形化によって得られたモデルをKL，
+% リアプノフ安定性制約を付加したクープマン線形化によって
+% 得られたモデルをLYKLと表記する．
+本論文では，KLを用いたモデル誤差抑制補償器をKMEC，
+LYKLを用いたモデル誤差抑制補償器をLKMECと表記する．
+
+\section{クープマン線形化を用いたモデル誤差抑制補償器}
+\label{subsec:kmec}
+
+非線形システムに対してMECを適用するため，
+クープマン線形化によって得られた離散時間線形モデルを用いて
+誤差補償器を設計する．
+% 【添削】1291–1335 状態 x 用の f を出力 y に適用できる理由を書く。全状態の推定値を用いるならその旨を示す。Δu_K=−Δu を式で示し、以後は加算側の符号に統一する。「先行研究のKMEC」→「プラントの同定に基づくKMEC」。ここでも工藤を引用する。
+プラント$P$およびノミナルモデル$P_n$の出力を
+それぞれ$\bm{y}_p[k]$，$\bm{y}_n[k]$とする．
+式(\ref{eq:state_observable_vector})で定義した
+観測量$\bm{f}$を用いることで，
+観測量空間における状態$\bm{z}_p[k]$，
+$\bm{z}_n[k]$を次式のように得る．
+
+\begin{equation}
+\begin{aligned}
+    \bm{z}_p[k] &= \bm{f}(\bm{y}_p[k]) \\
+    \bm{z}_n[k] &= \bm{f}(\bm{y}_n[k])
+\end{aligned}
+\label{eq:kmec_lifted_states}
+\end{equation}
+\noindent
+このとき，観測量空間における誤差$\bm{e}[k]$を
+次式のように定義する．
+
+\begin{equation}
+    \bm{e}[k] = \bm{z}_p[k] - \bm{z}_n[k]
+\label{eq:kmec_error}
+\end{equation}
+この誤差$\bm{e}[k]$を補償器へフィードバックし，
+補償入力を算出する．
+ここで，式(\ref{eq:u})における補償入力の符号を反転したものを
+$\Delta\bm{u}_{\mathrm{K}}[k]$とすると，
+プラントへの入力$\bm{u}[k]$は次式で表される．
+
+\begin{equation}
+    \bm{u}[k]
+    =
+    \bm{u}_n[k]
+    +
+    \Delta\bm{u}_{\mathrm{K}}[k]
+\label{eq:kmec_plant_input}
+\end{equation}
+\noindent
+一方，ノミナルモデル$P_n$には
+ノミナル入力$\bm{u}_n[k]$のみを与える．
+
+
+\subsection{先行研究のKMEC}
+\label{subsubsec:conventional_kmec}
+
+先行研究のKMECでは，
+プラントのダイナミクスに対してクープマン線形化を行う．
+プラントへの入力$\bm{u}[k]$および
+入力前後の観測量空間における状態
+$\bm{z}_p[k]$，$\bm{z}_p[k+1]$を用いて，
+以下のデータセットを構成する．
+
+\begin{equation}
+\left\{
+\begin{aligned}
+    \bm{X}_{\mathrm{lift},p}
+    &=
+    [\,\bm{z}_p[1],\,\bm{z}_p[2],\,\ldots,\,
+    \bm{z}_p[k]\,] \\
+    \bm{Y}_{\mathrm{lift},p}
+    &=
+    [\,\bm{z}_p[2],\,\bm{z}_p[3],\,\ldots,\,
+    \bm{z}_p[k+1]\,] \\
+    \bm{U}_p
+    &=
+    [\,\bm{u}[1],\,\bm{u}[2],\,\ldots,\,
+    \bm{u}[k]\,]
+\end{aligned}
+\right.
+\label{eq:conventional_kmec_dataset}
+\end{equation}
+式(\ref{eq:koopman_lift_opt})に示した最小化問題および
+式(\ref{eq:C_solution})を用いて行列$\bm{A}$，$\bm{B}$，
+$\bm{C}$を求め，
+プラントのダイナミクスを次式のように近似する．
+
+\begin{equation}
+\begin{aligned}
+    \bm{z}_p[k+1]
+    &=
+    \bm{A}\bm{z}_p[k]+\bm{B}\bm{u}[k] \\
+    \hat{\bm{x}}_p[k]
+    &=
+    \bm{C}\bm{z}_p[k]
+\end{aligned}
+\label{eq:conventional_kmec_model}
+\end{equation}
+得られた行列$\bm{A}$および$\bm{B}$に対して
+離散時間LQRを適用し，
+フィードバックゲイン$\bm{K}_p$を求める．
+補償入力は式(\ref{eq:kmec_error})で定義した
+誤差$\bm{e}[k]$を用いて次式のように算出する．
+
+\begin{equation}
+    \Delta\bm{u}_{\mathrm{K}}[k]
+    =
+    -\bm{K}_p\bm{e}[k]
+\label{eq:conventional_kmec_compensation}
+\end{equation}
+% 【添削】1389–1425 ★研究の要点。共通の A,B を仮定できない理由を式で示したい。別々の線形近似を仮定すると e⁺=A_p e+B_p Δu_K+(A_p−A_n)z_n+(B_p−B_n)u_n。後二項は一般に残る。誤差と補償入力だけによる直接同定も近似であり、目標軌道や基本入力の影響を受け得る。未使用軌道での1ステップ予測誤差が有用である。
+ここで，プラントとノミナルモデルが観測量空間において
+共通の行列$\bm{A}$および$\bm{B}$で表現されると仮定すると，
+外乱が存在しない場合の誤差系は次式で表される．
+
+\begin{equation}
+\begin{aligned}
+    \bm{e}[k+1]
+    &=
+    \bm{A}\bm{e}[k]
+    +
+    \bm{B}\Delta\bm{u}_{\mathrm{K}}[k] \\
+    &=
+    (\bm{A}-\bm{B}\bm{K}_p)\bm{e}[k]
+\end{aligned}
+\label{eq:conventional_kmec_closed_loop}
+\end{equation}
+ただし，本研究では，ノミナルモデルにクアッドコプタの
+非線形ダイナミクスモデルを用い，
+プラントとの物理パラメータの相違によってモデル誤差を与える．
+このため，プラントとノミナルモデルのダイナミクスが
+観測量空間において共通の行列$\bm{A}$および$\bm{B}$で
+表現できるとは限らず，
+式(\ref{eq:conventional_kmec_closed_loop})のみでは
+誤差系のダイナミクスを十分に表現できない可能性がある．
+
+
+
+\subsection{誤差系に対するKMEC}
+\label{subsubsec:error_based_kmec}
+
+そこで本研究では，プラントとノミナルモデルの
+動特性の相違を考慮した補償器を設計するため，
+観測量空間における誤差$\bm{e}[k]$の
+ダイナミクスを直接同定する．
+同定に必要なデータを取得するため，
+補償入力経路に励起入力$\Delta\bm{u}_{\mathrm{ex}}[k]$を与え，
+入力前後の誤差$\bm{e}[k]$，$\bm{e}[k+1]$を用いて
+以下のデータセットを構成する．
+
+\begin{equation}
+\left\{
+\begin{aligned}
+    \bm{X}_e
+    &=
+    [\,\bm{e}[1],\,\bm{e}[2],\,\ldots,\,
+    \bm{e}[k]\,] \\
+    \bm{Y}_e
+    &=
+    [\,\bm{e}[2],\,\bm{e}[3],\,\ldots,\,
+    \bm{e}[k+1]\,] \\
+    \bm{U}_e
+    &=
+    [\,\Delta\bm{u}_{\mathrm{ex}}[1],\,
+    \Delta\bm{u}_{\mathrm{ex}}[2],\,\ldots,\,
+    \Delta\bm{u}_{\mathrm{ex}}[k]\,]
+\end{aligned}
+\right.
+\label{eq:error_based_kmec_dataset}
+\end{equation}
+% 【添削】1448–1533 「閉ループダイナミクス」→「同定した誤差モデルに対する閉ループ方程式」。第6章では可制御部分だけにLQRを適用している。座標変換、縮約後の重み、ゲインの元座標への変換をここに追記する。
+これらのデータセットを用いて，
+式(\ref{eq:koopman_lift_opt})と同様に，
+次の最小化問題を構成する．
+
+\begin{equation}
+    \min_{\bm{A}_e,\bm{B}_e}
+    \quad
+    \left\|
+        \bm{Y}_e
+        -
+        \bm{A}_e\bm{X}_e
+        -
+        \bm{B}_e\bm{U}_e
+    \right\|_F^2
+\label{eq:error_based_kmec_opt}
+\end{equation}
+制約を設けない場合，
+式(\ref{eq:AB_solution})と同様に，
+Moore--Penroseの疑似逆行列を用いて
+行列$\bm{A}_e$および$\bm{B}_e$を次式のように求める．
+
+\begin{equation}
+    [\,\bm{A}_e \quad \bm{B}_e\,]
+    =
+    \bm{Y}_e
+    \begin{bmatrix}
+        \bm{X}_e \\
+        \bm{U}_e
+    \end{bmatrix}^{\dagger}
+\label{eq:error_based_kmec_AB}
+\end{equation}
+リアプノフ安定性制約を付加する場合には，
+式(\ref{eq:lyapunov_constrained_edmd})を
+誤差系の同定問題に適用する．
+
+以上より，誤差系のダイナミクスを
+次式に示す離散時間線形系として近似する．
+
+\begin{equation}
+    \bm{e}[k+1]
+    =
+    \bm{A}_e\bm{e}[k]
+    +
+    \bm{B}_e\Delta\bm{u}_{\mathrm{K}}[k]
+\label{eq:error_based_kmec_model}
+\end{equation}
+得られた行列$\bm{A}_e$および$\bm{B}_e$に対して，
+次式の評価関数に基づく離散時間LQRを適用し，
+フィードバックゲイン$\bm{K}_e$を求める．
+
+\begin{equation}
+    J_e
+    =
+    \sum_{k=0}^{\infty}
+    \left(
+        \bm{e}[k]^{\top}\bm{Q}\bm{e}[k]
+        +
+        \Delta\bm{u}_{\mathrm{K}}[k]^{\top}
+        \bm{R}
+        \Delta\bm{u}_{\mathrm{K}}[k]
+    \right)
+\label{eq:error_based_kmec_lqr_cost}
+\end{equation}
+\noindent
+ここで，$\bm{Q}\geq\bm{0}$および$\bm{R}>\bm{0}$は，
+それぞれ誤差および補償入力に対する重み行列である．
+得られたフィードバックゲイン$\bm{K}_e$を用いて，
+補償入力を次式のように算出する．
+
+\begin{equation}
+    \Delta\bm{u}_{\mathrm{K}}[k]
+    =
+    -\bm{K}_e\bm{e}[k]
+\label{eq:error_based_kmec_compensation}
+\end{equation}
+式(\ref{eq:error_based_kmec_compensation})を
+式(\ref{eq:error_based_kmec_model})に代入すると，
+閉ループダイナミクスは次式で表される．
+
+\begin{equation}
+    \bm{e}[k+1]
+    =
+    (\bm{A}_e-\bm{B}_e\bm{K}_e)\bm{e}[k]
+\label{eq:error_based_kmec_closed_loop}
+\end{equation}
+
+% 【添削】1534–1561 比較表は有用。同定対象（プラント／誤差系）と制約（なし／あり）は別の区別。第5章と第6章で同じ KMEC が何を指すか、各章の冒頭と表題で明示する。
+Table~\ref{tab:kmec_comparison}に，
+先行研究と本研究のKMECの相違点を示す．
+
+\begin{table}[H]
+    \centering
+    \caption{Comparison of conventional and error-based KMEC}
+    \label{tab:kmec_comparison}
+    \begin{tabular}{c|c|c}
+        \hline
+        比較項目 & 先行研究 & 本研究 \\
+        \hline
+        同定対象
+        & プラント
+        & 誤差系 \\
+        同定に用いる状態
+        & $\bm{z}_p[k]$
+        & $\bm{e}[k]$ \\
+        同定に用いる入力
+        & $\bm{u}[k]$
+        & $\Delta\bm{u}_{\mathrm{ex}}[k]$ \\
+        フィードバックゲイン
+        & $\bm{K}_p$
+        & $\bm{K}_e$ \\
+        \hline
+    \end{tabular}
+\end{table}
+両手法はフィードバック系の基本構造が共通であり，
+補償器の設計に用いる線形モデルの同定対象が異なる．
+
+% \section{クープマン線形化を用いたモデル誤差抑制補償器(Koopman Model Error Compensator, KMEC)}
+% \subsection{先行研究のKMEC}
+% \subsection{本研究の誤差系のKMEC}
+% \section{カルマン正準分解}
+
+
+
+
+% \begin{figure}[htbp]
+%     \centering
+%     \includegraphics[width=0.8\textwidth]{image/MEC.png}
+%     \caption{画像の説明}
+%     \label{fig:image}
+% \end{figure}
+
+
+% 本論文は全$n$章から成る．
+% $1$章では，本研究の背景と目的について述べた．
+% $2$章では，制御対象であるAcrobotの状態方程式の導出及び，その状態方程式の時間軸変換を用いた線形化と正規化について述べる．
+% $3$章では，本研究で用いた制御手法とモデル誤差補償器について述べ，本研究で提案する手法を説明する．
+% $4$章では，3章で示した制御手法と提案手法を検証するためのシミュレーション結果と提案手法の実機適用時に起こりうる問題の解決方法を示す．
+% $5$章では，本論文の結言を述べる．
+%}}}}
+%}}}
+% 
+
+%}}}
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=0.8\linewidth]{image/0708/LYKL/LYKL2.jpg}
+%     \caption{図の説明}
+%     \label{fig:sample}
+% \end{figure}
+
+% 【添削】1597–1602 「適用確認」→「飛行データから同定したクープマンモデルの固有値分布」。「固有値が…リアプノフ安定となる」は主語が誤り。「同じ飛行データからKLとLYKLを同定し，両モデルの状態遷移行列の固有値を比較する．」
+\chapter{リアプノフ制約を付加したクープマン線形化(LYKL)のドローンへの適用確認}
+\label{chapter:dorone_KL}
+
+本章では，LYKLによって同定された状態遷移行列$\bm{A}$の
+固有値が，ドローンの飛行データに対しても
+リアプノフ安定となるかを確認する．
+
+% 【添削】1604–1607 ★「飛行した際のデータを，合計14回分使用する」では出所が分からない。実機かシミュレーションか、取得者、1試行の長さ、周期、入力、前処理、標本数を書く。第6章も14試行だが同一とは推測しない。
+\section{データセットと観測量}
+本章および第\ref{chap:KLvsLYKL_Sim}章では，
+複数の点をスプライン補間して得た軌道に沿って
+飛行した際のデータを，合計14回分使用する．
+
+% 【添削】1609–1615 「観測量として…観測量を使用した」→「状態12成分，定数1，および F(x)，G(x) に含まれる非線形項などから，計26個の観測量を選んだ．」F はベクトル。小文字 f は観測量と混同する。表の非空セル数は26。軸名はロール、ピッチ、ヨーに統一する。
+また，観測量として，ドローンの状態，定数項(1)，式\ref{eq:drone-state}に示す
+係数行列G(x)の非線形項，係数行列f(x)の非線形項を用いた，
+合計２６個の観測量を使用した．
+その観測量をTable~\ref{table:kansokuryou}に示す．
+ここで，$P$は位置，$Q$は姿勢角，$V$は速度，$\omega$は角速度を表す．
+添字$x,y,z$は各座標軸を表し，
+添字$1,2,3$はそれぞれroll，pitch，yawに対応する．
+
+\begin{table}[H]
+    \centering
+    \caption{Selected Observables}
+    \label{table:kansokuryou}
+
+    \begin{tabular}{ccccc}
+        \hline
+        \multicolumn{5}{c}{観測量} \\
+                \hline
+% 【添削】1626–1645 ★第2章の φ̇ にある sin θ/cos θ に対し、表の右端2項の分母は cos Q₁。Q₂=θ なら一致しない。ω₁cos Q₂/cos Q₁ の由来、θ̇ の −ω₃sin φ に対応する項も照合。独自の辞書なら選定理由を書く。表を推測で直すと実際の同定と異なるおそれがある。Q1→Q₁、乗算の * は省略。「回転行列の一部」→「回転行列 R の第3列の成分」。
+          $P_x$ & $V_x$ & $R_a$ & $\omega_3 \omega_1$ & $\omega_2 \sin(Q_1)*\sin(Q_2)/\cos(Q_1)$ \\
+          $P_y$ & $V_y$ & $R_b$ & $\omega_2 \cos(Q_1)$ & $\omega_3 \cos(Q_1)*\sin(Q_2)/\cos(Q_1)$\\
+          $P_z$ & $V_z$ & $R_c$ & $\omega_3 \cos(Q_1)$ & \\
+          $Q_1$ & $\omega_1$ & $1$ & $\omega_1 \cos(Q_2)/\cos(Q_1)$ &\\
+          $Q_2$ & $\omega_2$ & $\omega_1 \omega_2$ & $\omega_2 \sin(Q_1)/\cos(Q_2)$ &\\
+          $Q_3$ & $\omega_3$ & $\omega_2 \omega_3$ & $\omega_3 \cos(Q_1)/\cos(Q_2)$ &\\
+   
+\hline
+    \end{tabular}
+\end{table}
+ここでオイラー角から算出した回転行列の一部$R_a～R_c$は次式で表される．
+
+\begin{equation}
+  \begin{aligned}
+    R_a &= \sin(Q1)*\sin(Q3)+\cos(Q1)*\sin(Q2)*\cos(Q3)\\
+    R_b &= -\sin(Q1)*\cos(Q3)+\cos(Q1)*\sin(Q2)*\sin(Q3)\\
+    R_c &= \cos(Q1)*\cos(Q2)\\
+  \end{aligned}
+\label{eq:u}
+\end{equation}
+
+
+% 【添削】1648–1664 前節と目的が重複。「無入力離散時間線形系の原点が漸近安定であるための必要十分条件は，すべての固有値が |λᵢ|<1 を満たすことである．」安定と漸近安定を使い分ける。
+\section{安定性の解析}
+
+KLとLYKLを比較し，リアプノフ安定性制約の付加が，
+同定されるクープマン線形モデルの状態遷移行列$\bm{A}$の
+固有値分布に与える影響を確認する．
+そのため，KLおよびLYKLによって得られた
+状態遷移行列$\bm{A}$の固有値を複素平面上にプロットし，
+単位円との位置関係を調べた．
+
+離散時間系では，行列$\bm{A}$のすべての固有値
+$\lambda_i$が
+
+\begin{equation}
+  |\lambda_i| < 1
+\end{equation}
+
+を満たす場合，モデルはリアプノフ安定となる．
+
+% \subsection{目的}
+% KLとLYKLを比較し，リアプノフ安定性制約の付加が，
+% 同定されるクープマンモデルの状態遷移行列\(A\)の
+% 固有値分布に与える影響を確認する．
+
+% \subsection{条件}
+% 設定した複数の通過点をスプライン補間して生成された
+% 軌道に沿って飛行した，14試行分のデータを用いた．
+% 同一の飛行データに対して，同じ観測量を用いて
+% KLおよびLYKLによるモデル同定を行った．
+
+
+% 【添削】1678–1778 KLとLYKLを同じ縮尺で示し、単位円近傍の拡大図、単位円外の個数、最大絶対値、判定許容差を表にする。図の目視だけで λ=1 と断定しない。2つの小図が別ページになる場合は小図番号と親図番号を出力確認する。
+\section{固有値分布}
+
+Fig.~\ref{fig:comparison}に，
+KLおよびLYKLによって得られた
+クープマンモデルの状態遷移行列\(A\)の
+固有値分布を示す．
+
+
+% \begin{figure}[H]
+%     \centering
+
+%     \subfigure[KL]{
+%         \includegraphics[width=1\linewidth]
+%         {image/0708/KL/eig_plot.pdf}
+%         \label{fig:comparison_kl}
+%     }
+%     \hfill
+%     \subfigure[LYKL]{
+%         \includegraphics[width=1\linewidth]{image/0708/LYKL/eig_plot.pdf}
+%         \label{fig:comparison_lykl}
+%     }
+
+%     \caption{Eigenvalue distributions of the state-transition matrix \(A\)}
+%     \label{fig:comparison}
+% \end{figure}
+
+
+% 1ページ目：KL
+% \begin{figure}[H]
+%     \centering
+
+%     \begin{minipage}[b]{\linewidth}
+%         \centering
+%         \includegraphics[width=\linewidth]
+%         {image/0708/KL/eig_plot.pdf}
+
+%         \vspace{2mm}
+%         \small (a) KL
+%         \label{KL_eigplot}
+%     \end{minipage}
+% \end{figure}
+
+% \clearpage
+
+% % 2ページ目：LYKL
+% \begin{figure}[H]
+%     \centering
+
+%     \begin{minipage}[b]{\linewidth}
+%         \centering
+%         \includegraphics[width=\linewidth]
+%         {image/0708/LYKL/eig_plot.pdf}
+
+%         \vspace{2mm}
+%         \small (b) LYKL
+%         \label{LYKL_eigplot}
+%     \end{minipage}
+
+%     \caption{Eigenvalue distributions of the state-transition matrix \(A\)}
+%     \label{fig:comparison}
+% \end{figure}
+% 1ページ目：KL
+\begin{figure}[H]
+    \centering
+
+    \begin{subfigure}[b]{\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/0708/KL/eig_plot.pdf}
+        \caption{KL}
+        \label{fig:KL_eigplot}
+    \end{subfigure}
+
+    \caption{Eigenvalue distributions of the state-transition matrix \(A\)}
+    \label{fig:comparison}
+\end{figure}
+
+\clearpage
+
+% 2ページ目：LYKL
+\begin{figure}[H]
+    \ContinuedFloat
+    \centering
+
+    \begin{subfigure}[b]{\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/0708/LYKL/eig_plot.pdf}
+        \caption{LYKL}
+        \label{fig:LYKL_eigplot}
+    \end{subfigure}
+
+    \caption[]{Eigenvalue distributions of the state-transition matrix \(A\)}
+\end{figure}
+
+KLの結果を示すFig.~\ref{fig:KL_eigplot}では，
+単位円外に位置する固有値が確認された．
+一方，LYKLの結果を示すFig.~\ref{fig:LYKL_eigplot}では，
+固有値\(\lambda=1\)を除くすべての固有値が
+単位円内部に位置していることが確認された．
+また，固有値\(\lambda=1\)は，KLおよびLYKLの両方で確認された．
+
+% 【添削】1780–1793 ★全行列に第3章の厳密な制約を課せば λ=1 は許されない。定数を保存する拡大モデル [1;w⁺]=[1,0;c,A_d][1;w]+[0;B_d]u なら、制約対象が A_d であったか確認する。全行列に課した場合は計算結果、許容差、表示丸め、後処理を再確認する。「1は定数項に起因」は定数行が保存されていることを示して初めて言える。全系の原点の漸近安定性は主張しない。
+\subsection{考察}
+
+KLによって得られたモデルには単位円外の固有値が存在し，
+不安定な動的モードが含まれていた．
+一方，LYKLでは，定数項に対応する固有値\(\lambda=1\)を除く
+固有値が単位円内に配置された．
+以上より，ドローンの飛行データを用いた場合にも，
+LYKLに導入したリアプノフ安定性制約により，
+定数項を除く固有値が単位円内に配置されることを確認した．
+
+両手法で確認された固有値\(\lambda=1\)は，
+観測量に含めた定数項\(1\)に起因する．
+定数項は時間発展で値が変化しないため，
+この固有値は状態の発散を表す不安定モードとは区別する．
+
+
+% 【添削】1796–1804 「飛行追従性能」→「軌道追従性能」。「…用いて…用いた…比較することで…検証することである」→「第4章で同定したプラントモデルからKMECとLKMECの補償ゲインを求め，4種類の目標軌道に対する追従誤差を比較する．」同定対象は実装と照合する。
+\chapter{シミュレーションによる飛行追従性能の比較}
+\label{chap:KLvsLYKL_Sim}
+
+\section{目的}
+本シミュレーションの目的は，第\ref{chapter:dorone_KL}章で構築した
+KLモデルおよびLYKLモデルを用いて飛行シミュレーションを行い，
+それぞれのモデルを用いたKMECおよびLKMECの飛行追従精度を
+比較することで，リアプノフ安定性制約が追従性能に与える影響を
+検証することである．
+
+\section{条件}
+
+
+% 【添削】1809–1814 ★「各周期軌道の周期」→「各軌道の周期を10 s，飛行時間を30 sとした．」各手法・各軌道の試行数、初期状態、モデル誤差の与え方、重み、制御周期、飽和、評価区間、真値と推定値のどちらを用いたかを明記する。第6章と同じ条件を暗黙に仮定しない。
+飛行追従精度を評価するため，円軌道，星形軌道，サドル軌道
+およびレムニスケート軌道の4種類の目標軌道について，
+それぞれ1回ずつシミュレーションを実施した．
+各シミュレーションの飛行時間は\(30\,\mathrm{s}\)とした．
+また，各周期軌道の周期は\(10\,\mathrm{s}\)とし，
+1回のシミュレーションにおいて目標軌道を3周する条件とした．
+
+% 【添削】1816–1835 高度1 mなら「xy平面上」→「水平面 z=1 m 上」。星形は座標範囲だけでは再現できない。頂点、通過順、時間配分、補間方法を書く。サドル軌道も各軸の時間関数を示す。「…軌道では…検討できる軌道を設定した」→「サドル軌道では，高度を周期的に変化させて鉛直方向の追従誤差を評価した．」
+円軌道では，\([0,0,1]\)を中心として，
+\(xy\)平面上に半径\(1\,\mathrm{m}\)の円を描く目標軌道を設定した．
+
+星形軌道では，\([0,0,1]\)を中心とする閉じた星形の
+目標軌道を設定した．
+また，\(x\)座標および\(y\)座標がそれぞれ
+\(-1\,\mathrm{m}\)から\(1\,\mathrm{m}\)の範囲内に
+収まるように設定した．
+
+サドル軌道では，軌道の中心を\([0,0,1]\)とした．
+また，\(x\)，\(y\)，\(z\)方向の振幅をそれぞれ
+\(1\,\mathrm{m}\)，\(1\,\mathrm{m}\)，\(0.5\,\mathrm{m}\)とし，
+初期位相を\(-\pi\)とした．
+この軌道では，\(x\)および\(y\)方向の周期運動に加えて，
+\(z\)方向にも周期的な変化を与えることで，\(z\)方向の
+追従性についても検討できる軌道を設定した．
+
+レムニスケート軌道では，高度を\(z(t)=1\,\mathrm{m}\)で一定とし，
+\(xy\)平面上において長軸を\(x\)軸方向に設定した．
+目標軌道は，式\eqref{eq:lemniscate}により与えた．
+
+
+\begin{equation}
+\label{eq:lemniscate}
+\left\{
+\begin{aligned}
+x(t)
+&=
+x_{0}
++
+\frac{
+a\sin\left(\dfrac{2\pi t}{T}+\phi\right)
+}{
+1+\cos^{2}\left(\dfrac{2\pi t}{T}+\phi\right)
+},
+\\
+y(t)
+&=
+y_{0}
++
+\frac{
+a\sin\left(\dfrac{2\pi t}{T}+\phi\right)
+\cos\left(\dfrac{2\pi t}{T}+\phi\right)
+}{
+1+\cos^{2}\left(\dfrac{2\pi t}{T}+\phi\right)
+}.
+\end{aligned}
+\right.
+\end{equation}
+
+% 【添削】1866–1877 「本実験」→「本シミュレーション」。長さを表す a には単位を付ける。「KMECおよび，LKMECを用いた4種類の目標軌道に対する，」→「4種類の目標軌道について，KMECとLKMECの位置追従誤差の二乗平均平方根（RMSE）を表…に示す．」計算式は表より前に置く。
+ここで，\(t\)は時間，\(T\)は軌道の周期，\(a\)は軌道の大きさを
+表すパラメータである．本実験では，周期を\(T=10\,\mathrm{s}\)，
+軌道の大きさを\(a=1\)とした．また，\(x_{0}\)および\(y_{0}\)は
+軌道中心の座標，\(\phi\)は初期位相であり，
+\(x_{0}=0\)，\(y_{0}=0\)，\(\phi=0\)とした．
+
+\section{シミュレーション結果}
+
+KMECおよび，LKMECを用いた4種類の目標軌道に対する，
+位置追従誤差のRMSEをTable~\ref{tab:rmse_comparison}に，
+目標軌道と各手法の飛行軌跡の比較を
+Fig.~\ref{fig:hovering1}に示す．
+
+
+\begin{table}[H]
+    \centering
+% 【添削】1882–1920 ★表頭 KL／LYKL はモデル名。比較が補償器なら KMEC／LKMEC に直す。「総合」→「3軸のRMSEの和」。サドルの表示値は 0.5586+0.5536+0.1143=1.2265，0.5525+0.5427+0.1158=1.2110。表は各々1.2266と1.2111。丸め前に合算したなら脚注を付ける。差0.0155は一致。0.011，0.003 は0.0110，0.0030に揃える。
+    \caption{Comparison of RMSE for Each Reference Trajectory}
+    \label{tab:rmse_comparison}
+    
+    \resizebox{\linewidth}{!}{
+    \begin{tabular}{|l|cccc|cccc|cccc|}
+        \hline
+       
+        \multirow{2}{*}{目標軌道}
+        & \multicolumn{4}{c|}{KL[m]}
+        & \multicolumn{4}{c|}{LYKL[m]}
+        & \multicolumn{4}{c|}{改善量[m]}
+        \\ \cline{2-13}
+        
+% 【添削】1895–1919 ★各軸のRMSEを r_x,r_y,r_z とすると，第5章は S=r_x+r_y+r_z，第6章は同じ時刻集合なら E=√(r_x²+r_y²+r_z²)。円軌道の表示値から換算した E は約0.1932 mと0.1844 m。S の差0.0184 mを空間距離のRMSEの差と呼ばない。同一指標に揃えても、試行時間や同定対象が異なる章の数値は単純比較できない。
+         & \(x\) & \(y\) & \(z\) & 総合
+            & \(x\) & \(y\) & \(z\) & 総合
+            & \(x\) & \(y\) & \(z\) & 総合
+            \\ \hline
+        
+        circle
+        & 0.0651&	0.1819&	0.0022&	0.2492
+
+        & 0.0541	&0.1763&	0.0004&	0.2308 
+        &0.011	&0.0056	&0.0018	&0.0184\\ \hline
+        
+        star
+        & 0.5468&	0.5189&	0.0022	&1.0679
+
+        & 0.5365	&0.5159	&0.0008	&1.0532
+        
+        &0.0103	&0.003	&0.0014	&0.0147\\ \hline
+
+        lemniscate
+        & 0.0585	&0.0581	&0.0018	&0.1184
+
+        &0.0518	&0.0585	&0.0005	&0.1108
+        & 0.0067	&-0.0004	&0.0013&	0.0076\\ \hline
+        
+        saddle
+        &0.5586	&0.5536	&0.1143	&1.2266
+
+        & 0.5525	&0.5427	&0.1158	&1.2111 
+        &0.0061	&0.0109	&-0.0015	&0.0155\\ \hline
+
+
+    \end{tabular}
+    }
+\end{table}
+
+
+% \begin{figure}[H]
+%     \centering
+
+%     % 1段目
+%     \begin{minipage}[b]{1\linewidth}
+%         \centering
+%         \includegraphics[width=\linewidth]
+%         {image/0708/円軌道LYKL_KL3.pdf}
+
+%         \vspace{2mm}
+%         \small (a) circle
+%     \end{minipage}
+%     \hfill
+%     \begin{minipage}[b]{1\linewidth}
+%         \centering
+%         \includegraphics[width=\linewidth]
+%         {image/0708/星軌道LYKL_KL.pdf}
+
+%         \vspace{2mm}
+%         \small (b) star
+%     \end{minipage}
+
+%     \vspace{4mm}
+
+%     % 2段目
+%     \begin{minipage}[b]{1\linewidth}
+%         \centering
+%         \includegraphics[width=\linewidth]
+%         {image/0708/8no字軌道LYKL_KL.pdf}
+        
+
+%         \vspace{2mm}
+%         \small (c) lemniscate
+%     \end{minipage}
+%     \hfill
+%     \begin{minipage}[b]{1\linewidth}
+%         \centering
+%         \includegraphics[width=\linewidth]
+%         {image/0708/saddle軌道LYKL_KL.pdf}
+
+%         \vspace{2mm}
+%         \small (d) saddle
+%     \end{minipage}
+
+%     \caption{Comparison of hovering trajectories under four conditions}
+%     \label{fig:hovering1}
+% \end{figure}
+% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% 1ページ目
+
+% 1ページ目：1個
+\begin{figure}[H]
+    \centering
+
+    \begin{minipage}[b]{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+% 【添削】1988–2037 軌道名の順序を本文・表・図で揃える。図(d)はファイル名からサドル軌道と読める。小図を指すときは軌道名も添える。目標と応答の線種、軸単位、描画範囲を最終PDFで確認する。
+        {image/0708/円軌道LYKL_KL3.pdf}
+
+        \vspace{2mm}
+        \small (a) circle
+    \end{minipage}
+\end{figure}
+
+\clearpage
+
+% 2ページ目：2個
+\begin{figure}[H]
+    \centering
+
+    \begin{minipage}[b]{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/0708/星軌道LYKL_KL.pdf}
+
+        \vspace{2mm}
+        \small (b) star
+    \end{minipage}
+
+    \vspace{4mm}
+
+    \begin{minipage}[b]{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/0708/8no字軌道LYKL_KL.pdf}
+
+        \vspace{2mm}
+        \small (c) lemniscate
+    \end{minipage}
+\end{figure}
+
+\clearpage
+
+% 3ページ目：1個＋全体のキャプション
+\begin{figure}[H]
+    \centering
+
+    \begin{minipage}[b]{\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/0708/saddle軌道LYKL_KL.pdf}
+
+        \vspace{2mm}
+        \small (d) saddle
+    \end{minipage}
+
+    \caption{Comparison of reference and flight trajectories}
+    \label{fig:hovering1}
+\end{figure}
+% 【添削】2040–2068 表の読み上げが長い。「3軸のRMSEの和は，4軌道すべてでLKMECの方が小さかった．減少量は円軌道で最大（18.4 mm），レムニスケート軌道で最小（7.6 mm）であった．一方，サドル軌道の z 方向とレムニスケート軌道の y 方向では，RMSEがそれぞれ1.5 mm，0.4 mm増加した．」
+KMECおよびLKMECについて，4種類の目標軌道に対する
+位置追従誤差のRMSEを比較した．
+ここで，改善量は，KMECによるシミュレーションのRMSEから，
+LKMECによるシミュレーションのRMSEを差し引いた値とした．
+したがって，正の値は，LKMECによってRMSEが減少したことを表す．
+
+RMSEの合計の改善量は，円軌道で\(0.0184\,\mathrm{m}\)，
+星形軌道で\(0.0147\,\mathrm{m}\)，
+サドル軌道で\(0.0155\,\mathrm{m}\)，
+レムニスケート軌道で\(0.0076\,\mathrm{m}\)となった．
+したがって，すべての目標軌道において，
+LKMECのRMSEの合計はKMECよりも小さくなった．
+改善量が最も大きかったのは円軌道であり，
+最も小さかったのはレムニスケート軌道であった．
+
+軸ごとの結果を見ると，\(x\)方向では，
+すべての目標軌道においてRMSEが減少し，
+改善量は\(0.0061\,\mathrm{m}\)から
+\(0.0110\,\mathrm{m}\)の範囲となった．
+\(y\)方向では，円軌道，星形軌道およびサドル軌道で
+RMSEが減少した．
+一方，レムニスケート軌道では改善量が
+\(-0.0004\,\mathrm{m}\)となり，
+RMSEがわずかに増加した．
+
+また，\(z\)方向では，円軌道，星形軌道および
+レムニスケート軌道でRMSEが減少したのに対し，
+サドル軌道では改善量が\(-0.0015\,\mathrm{m}\)となり，
+RMSEがわずかに増加した．
+
+
+
+\section{考察}
+% 【添削】2073–2100 「全体的に向上」「改善する傾向」「全体的な追従精度の向上は今後の課題」が重複し、評価基準が曖昧。「円軌道では3軸のRMSEの和が約7.4％減少したのに対し，サドル軌道では約1.3％の減少にとどまった．サドル軌道では，水平2軸の減少分17.0 mmの一部を鉛直方向の増加分1.5 mmが相殺した．」各1試行なので一般的な優劣や再現性に広げない。
+すべての目標軌道においてRMSEの合計が減少したことから，
+本シミュレーション条件では，LYKLを用いることによって，
+KMECと比較してLKMECの飛行追従精度が全体的に向上したと考えられる．
+一方，各軸のRMSEを見ると，その効果はすべての軸に対して
+一様ではないことが分かる．
+
+円軌道では，\(x\)，\(y\)，\(z\)のすべての方向でRMSEが減少し，
+RMSEの合計の改善量も4種類の軌道の中で最も大きかった．
+このことから，本実験で使用したデータセットでは，
+リアプノフ安定性制約を付加して得られたモデルが，
+追従誤差の低減に有効であったと考えられる．
+
+サドル軌道では，\(y\)方向のRMSEが\(0.0109\,\mathrm{m}\)
+減少した一方，\(z\)方向のRMSEは\(0.0015\,\mathrm{m}\)増加した．
+したがって，サドル軌道では，LYKLモデルの使用によって
+水平方向の追従性が改善した一方で，
+高さ方向の追従性はわずかに低下したことが分かる．
+ただし，\(z\)方向のRMSEの増加量よりも，
+\(x\)および\(y\)方向の減少量が大きかったため，
+RMSEの合計としては改善が得られた．
+
+レムニスケート軌道では，\(y\)方向のRMSEがわずかに増加し，
+RMSEの合計の改善量も4種類の軌道の中で最も小さかった．
+以上より，LYKLモデルを用いたLKMECは，
+KMECと比較して全体的な飛行追従精度を改善する傾向を示した．
+一方，その効果の大きさと改善される軸は，
+目標軌道の形状や運動方向によって異なる可能性がある．
+全体的な追従精度の向上は今後の課題である．
+
+% 【添削】2102–2109 「大きなずれ」は方向・時刻・最大偏差を示す。サドルでは x,y のRMSEが各約0.55 m、z は約0.11 m。図のずれと z の微増が同一の現象とは限らない。各軸の誤差時系列を確認する。次章は同定対象を変更するので、同じ補償器の追加試験のように予告しない。
+また，Fig.~\ref{fig:hovering1}(d)では，
+目標軌道に対して大きなずれが確認された．
+このずれと\(z\)方向のRMSE増加の要因は本結果のみからは特定できないため，
+データセット，シミュレーション条件及び制御系の応答を解析する必要がある．
+
+LKMECでは，モデル同定時にリアプノフ安定性制約を付加している．
+今後は，KMECで応答が発散する条件にLKMECを適用し，
+その応答及び追従性能を検証する必要がある．
+
+% 【添削】2111–2121 「シミュレーションによるデータセットの収集を行った」→「誤差系を同定するため，シミュレーションでプラントとノミナルモデルの応答を取得した．」偏りを抑えたことを実証していない場合は「広い範囲の位置と入力周波数を含むように」と設計意図を書く。
+\chapter{誤差系のクープマンモデルに基づく補償器のシミュレーション}
+\label{chap:ekmec_simulation}
+
+\section{データセット}
+\label{sec:ekmec_dataset}
+
+誤差系に対するKMECの設計に用いる線形モデルを同定するため，
+シミュレーションによるデータセットの収集を行った．
+取得する状態および入力の偏りを抑えることを意図して，
+三次元ランダム目標軌道を生成するとともに，
+補償入力経路に周波数の異なる励起入力を与えた．
+
+
+\subsection{シミュレーション条件}
+\label{subsec:ekmec_nominal_model}
+
+% 【添削】2127–2171 「クアッドロータ」と「クアッドコプタ」を統一。「モデル誤差を与えるため，プラントの x，y 軸まわりの慣性モーメントを，ノミナル値0.06 kg m²の約3.33倍に設定した．」この倍率を選んだ根拠と、実機相当か意図的な負荷試験かを示す。
+ノミナルモデル$P_n$にはクアッドロータの
+非線形ダイナミクスモデルを用いる．
+本章で用いる主な物理パラメータを
+Table~\ref{tab:ekmec_nominal_param}に示す．
+
+\begin{table}[htbp]
+    \centering
+    \caption{Physical parameters of the nominal model}
+    \label{tab:ekmec_nominal_param}
+    \begin{tabular}{lccc}
+        \hline
+        Parameter & Symbol & Value & Unit \\
+        \hline
+        Mass
+        & $m$ & $0.7354$ & $\mathrm{kg}$ \\
+        Moment of inertia
+        & $j_x,j_y,j_z$ & $0.06$ & $\mathrm{kg\,m^2}$ \\
+        Gravitational acceleration
+        & $g$ & $9.81$ & $\mathrm{m/s^2}$ \\
+        \hline
+    \end{tabular}
+\end{table}
+
+モデル誤差を導入するため，
+プラント$P$の$x$軸および$y$軸まわりの
+慣性モーメントを
+$j_x=j_y=0.2\,\mathrm{kg\,m^2}$とした．
+その他の物理パラメータはノミナルモデルと同一とした．
+クアッドロータへの入力ベクトルを
+\begin{equation}
+    \bm{u}
+    =
+    \begin{bmatrix}
+        u_1 & u_2 & u_3 & u_4
+    \end{bmatrix}^{\top}
+    =
+    \begin{bmatrix}
+        T & \tau_x & \tau_y & \tau_z
+    \end{bmatrix}^{\top}
+    \label{eq:ekmec_input_vector}
+\end{equation}
+とする．
+ここで，$T$は総推力，
+$\tau_x$，$\tau_y$，$\tau_z$はそれぞれ
+機体座標系の各軸まわりのトルクである．
+
+\subsection{目標軌道の生成}
+\label{subsec:ekmec_reference_generation}
+
+% 【添削】2176–2238 「スプライン補間を行い構成する」→「等時間間隔で配置した17個の経由点をスプライン補間し，50 sの目標軌道を生成した．」次数、端点条件、乱数分布、制約を調べた時間刻みを補う。「各軸の変化量」は絶対値か明記する。姿勢角条件はヨー角0の仮定を式の直前に置き、推力方向と加速度の関係から1段階導出する。
+目標軌道は，乱数により生成した$N_{\mathrm{w}}$個の経由点を
+等しい時間間隔で通過するように，
+スプライン補間を行い構成する．
+経由点は各軸の位置範囲を広く利用するように生成する．
+目標ヨー角は零とし，制御器には目標位置および目標ヨー角と
+それらの4階までの微分を参照信号として与える．
+生成条件をTable~\ref{tab:ekmec_trajectory_param}に示す．
+
+\begin{table}[htbp]
+    \centering
+    \caption{Parameters for random reference trajectory generation}
+    \label{tab:ekmec_trajectory_param}
+    \begin{tabular}{lccc}
+        \hline
+        Parameter & Symbol & Value & Unit \\
+        \hline
+        Trajectory duration
+        & $T_{\mathrm{ref}}$ & $50$ & $\mathrm{s}$ \\
+        Number of waypoints
+        & $N_{\mathrm{w}}$ & $17$ & -- \\
+        Initial position
+        & $\bm{p}_0$ & $(0,0,1)$ & $\mathrm{m}$ \\
+        Position range ($x$, $y$)
+        & -- & $[-1,1]$ & $\mathrm{m}$ \\
+        Position range ($z$)
+        & -- & $[0.6,1.3]$ & $\mathrm{m}$ \\
+        Maximum waypoint displacement
+        & $\bm{d}_{\max}$ & $(0.5,0.5,0.2)$ & $\mathrm{m}$ \\
+        Minimum range utilization ratio
+        & $\rho$ & $0.9$ & -- \\
+        Attitude angle limit
+        & $\alpha_{\max}$ & $0.5$ & $\mathrm{rad}$ \\
+        \hline
+    \end{tabular}
+\end{table}
+
+生成した軌道のうち，次の条件を全て満たすものを採用し，
+満たさない場合は再生成する．
+\begin{itemize}
+    \item 隣接する経由点間の各軸の変化量が$\bm{d}_{\max}$以下である．
+    \item 経由点および補間後の軌道全体が位置範囲内にある．
+    \item 各軸で，軌道の最大値と最小値の差が位置範囲の幅の$\rho$倍以上である．
+    \item 次に示す目標姿勢角の制約を満たす．
+\end{itemize}
+
+推力が機体の$z$軸正方向に作用し，空気抵抗がないと仮定すると，
+目標ロール角および目標ピッチ角の絶対値が
+$\alpha_{\max}$以下となる十分条件は
+\begin{equation}
+    G_{\min}>0,
+    \qquad
+    \operatorname{atan2}
+    \left(\max_t |a_j(t)|,\,G_{\min}\right)
+    \leq\alpha_{\max},
+    \quad j\in\{x,y\}
+    \label{eq:ekmec_attitude_constraint}
+\end{equation}
+である．
+ここで，$a_j$は目標加速度の各成分，
+$G_{\min}=g+\min_t a_z(t)$である．
+この制約は目標軌道に対するものであり，
+プラントの実際の姿勢角を保証するものではない．
+乱数シードを固定することで，同一の目標軌道を再現できる．
+
+
+% 【添削】2241–2348 設定を実際に使った箇所は過去形にする。包絡関数 h(s) は立上り時間だけでは決まらないため式を示す。「全てのシミュレーション」→「同定用の14試行では，いずれも同じ励起入力を与えた．」評価時の外乱と明確に区別する。
+\subsection{励起入力}
+\label{subsec:ekmec_excitation_input}
+
+データ収集時には，補償入力経路に
+周波数が時間とともに線形に変化する
+スイープ信号を励起入力として与える．
+
+式\eqref{eq:ekmec_input_vector}に対応する
+励起入力ベクトルを
+\begin{equation}
+    \Delta\bm{u}_{\mathrm{ex}}(t)
+    =
+    \begin{bmatrix}
+        \Delta u_{\mathrm{ex},1}(t)\\
+        \Delta u_{\mathrm{ex},2}(t)\\
+        \Delta u_{\mathrm{ex},3}(t)\\
+        \Delta u_{\mathrm{ex},4}(t)
+    \end{bmatrix}
+    \label{eq:ekmec_excitation_vector}
+\end{equation}
+とする．
+
+励起入力の印加開始時刻$t_{\mathrm{s}}$，
+終了時刻$t_{\mathrm{e}}$および印加時間
+$T_{\mathrm{ex}}$を
+\begin{equation}
+    t_{\mathrm{s}}=7\,\mathrm{s},
+    \qquad
+    t_{\mathrm{e}}=47\,\mathrm{s},
+    \qquad
+    T_{\mathrm{ex}}=t_{\mathrm{e}}-t_{\mathrm{s}}
+    \label{eq:ekmec_excitation_period}
+\end{equation}
+とする．
+
+励起開始時刻からの経過時間を$s=t-t_{\mathrm{s}}$とし，
+第$i$チャンネルの励起入力を
+\begin{equation}
+    \Delta u_{\mathrm{ex},i}(t)
+    =
+    \begin{cases}
+        A_i h(s)
+        \cos\left[
+            2\pi\left(
+                f_{\mathrm{s},i}s+
+                \dfrac{1}{2}\kappa_i s^2
+            \right)
+        \right],
+        & 0\leq s\leq T_{\mathrm{ex}},\\
+        0,
+        & \text{otherwise}
+    \end{cases}
+    \label{eq:ekmec_excitation_signal}
+\end{equation}
+と定義する．
+ここで，$A_i$は振幅，
+$f_{\mathrm{s},i}$および$f_{\mathrm{e},i}$は
+開始周波数および終了周波数であり，
+周波数の時間変化率$\kappa_i$は
+\begin{equation}
+    \kappa_i
+    =
+    \frac{f_{\mathrm{e},i}-f_{\mathrm{s},i}}
+         {T_{\mathrm{ex}}}
+    \label{eq:ekmec_excitation_frequency}
+\end{equation}
+である．
+
+また，$h(s)$は励起入力の印加開始時および
+終了時における急激な入力変化を抑制する包絡関数であり，
+振幅の立ち上がり時間および立ち下がり時間を
+それぞれ$2\,\mathrm{s}$とした．
+
+各入力チャンネルの励起入力の設定値を
+Table~\ref{tab:ekmec_excitation_param}に示す．
+
+\begin{table}[htbp]
+    \centering
+    \caption{Parameters of excitation signals}
+    \label{tab:ekmec_excitation_param}
+    \begin{tabular}{cccc}
+        \hline
+        Input
+        & Amplitude
+        & Start frequency
+        & End frequency \\
+        & $A_i$
+        & $f_{\mathrm{s},i}$ [Hz]
+        & $f_{\mathrm{e},i}$ [Hz] \\
+        \hline
+        $T$
+        & $2.0\,\mathrm{N}$
+        & $0.1$ & $2.0$ \\
+        $\tau_x$
+        & $0.1\,\mathrm{N\,m}$
+        & $0.2$ & $1.8$ \\
+        $\tau_y$
+        & $0.1\,\mathrm{N\,m}$
+        & $0.3$ & $1.6$ \\
+        $\tau_z$
+        & $0.1\,\mathrm{N\,m}$
+        & $0.4$ & $1.4$ \\
+        \hline
+    \end{tabular}
+\end{table}
+
+全てのシミュレーションにおいて
+同一の励起入力を用いた．
+各入力チャンネルに与えた励起入力を
+Fig.~\ref{fig:ekmec_excitation_inputs}に示す．
+
+\begin{figure}[htbp]
+    \centering
+
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/EKMEC_ELKMEC/errore_02_spline_4Reiki_001_Log(28-Oct-2026_17_04_58)_a1_controller.result.delta_u1.pdf}
+
+        (a) Thrust $T$
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/EKMEC_ELKMEC/errore_02_spline_4Reiki_001_Log(28-Oct-2026_17_04_58)_a1_controller.result.delta_u2.pdf}
+
+        (b) Roll torque $\tau_x$
+    \end{minipage}
+
+    \vspace{3mm}
+
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/EKMEC_ELKMEC/errore_02_spline_4Reiki_001_Log(28-Oct-2026_17_04_58)_a1_controller.result.delta_u3.pdf}
+
+        (c) Pitch torque $\tau_y$
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]
+        {image/EKMEC_ELKMEC/errore_02_spline_4Reiki_001_Log(28-Oct-2026_17_04_58)_a1_controller.result.delta_u4.pdf}
+
+        (d) Yaw torque $\tau_z$
+    \end{minipage}
+
+    \caption{Excitation signals for the four input channels}
+    \label{fig:ekmec_excitation_inputs}
+\end{figure}
+
+
+% 【添削】2394–2458 ★50 sを0.025 s間隔、両端含みで記録すると1試行2001点、14試行で28014点。試行間を接続しない場合は2000組×14=28000組の遷移対。欠測・除外がなければ表に両方を書く。試行境界の説明は再現性に重要なので残す。第6章でも26観測量を用いたか明記し、定数成分が差を取ると常に0になる場合の処理を示す。
+\subsection{データセットの構成}
+\label{subsec:ekmec_data_collection}
+
+\ref{subsec:ekmec_reference_generation}項で示した
+目標軌道の生成方法を用いて，
+異なる乱数シードから複数のランダム目標軌道を生成した．
+各目標軌道に対して追従シミュレーションを行い，
+\ref{subsec:ekmec_excitation_input}項で示した
+励起入力を補償入力経路に与えた．
+
+データ収集条件を
+Table~\ref{tab:ekmec_dataset_param}に示す．
+データの収集対象は飛行区間のみとし，
+離陸および着陸区間のデータは除外した．
+
+\begin{table}[htbp]
+    \centering
+    \caption{Conditions for dataset collection}
+    \label{tab:ekmec_dataset_param}
+    \begin{tabular}{lc}
+        \hline
+        Parameter & Value \\
+        \hline
+        Number of simulations & $14$ \\
+        Random seed & $1$--$14$ \\
+        Sampling interval [s] & $0.025$ \\
+        Data collection interval & Flight phase \\
+        Total number of data samples & $28014$ \\
+        \hline
+    \end{tabular}
+\end{table}
+
+データ収集時に得られた三次元軌跡の一例を
+Fig.~\ref{fig:ekmec_dataset_trajectory}に示す．
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.8\linewidth]
+    {image/EKMEC_ELKMEC/errore_02_spline_4Reiki_001_Log(28-Oct-2026_17_04_58)_a1_p1-p2-p3.pdf}
+    \caption{Example of a three-dimensional trajectory
+    for dataset collection}
+    \label{fig:ekmec_dataset_trajectory}
+\end{figure}
+
+各試行において得られたプラントおよび
+ノミナルモデルの出力$\bm{y}_p[k]$，$\bm{y}_n[k]$に対し，
+式\eqref{eq:state_observable_vector}で定義した
+観測量$\bm{f}$を適用する．
+式\eqref{eq:kmec_lifted_states}に従って
+観測量空間における状態$\bm{z}_p[k]$，$\bm{z}_n[k]$
+を求め，式\eqref{eq:kmec_error}に基づいて
+誤差$\bm{e}[k]$を算出する．
+
+得られた誤差$\bm{e}[k]$，
+励起入力$\Delta\bm{u}_{\mathrm{ex}}[k]$および
+次時刻の誤差$\bm{e}[k+1]$を対応付け，
+式\eqref{eq:error_based_kmec_dataset}に従って
+データ行列$\bm{X}_e$，$\bm{Y}_e$，
+$\bm{U}_e$を構成する．
+
+複数の試行から得られたデータは，
+異なる試行の終端と始端をまたぐ状態遷移を含めず，
+各試行内で構成したデータ行列を列方向に連結する．
+以上により構成したデータセットを
+誤差系の線形モデルの同定に用いる．
+
+\section{円軌道追従シミュレーション}
+\label{sec:ekmec_circle_simulation}
+
+\subsection{比較条件}
+\label{subsec:ekmec_circle_conditions}
+
+% 【添削】2466–2490 ★「3条件」は制御手法、外乱条件、試行回数と混同しやすい。「基本制御器のみを用いる場合をHLとし，これに誤差系から設計したKMECまたはLKMECを加えた場合と比較した．」R=95I₄ と10I₄ の選定基準を示す。外乱時も同じか明記。制約の効果を切り分けるには、可能なら各モデルを両方の R で比較する。可制御部分の次数、判定閾値、重みを設定した座標系を追記する。
+誤差クープマンモデルを用いた補償器の動作を確認するため，
+クアッドロータの円軌道追従シミュレーションを行った．
+比較対象は，階層型線形化制御器のみを用いるHL，
+通常のクープマン線形化により同定したモデルを用いるKMEC，
+リアプノフ安定性制約を付加して同定したモデルを用いるLKMEC
+の3条件とした．
+
+目標軌道は，中心を$(0,0,1)\,\mathrm{m}$，
+半径を$1\,\mathrm{m}$とする水平円軌道とし，
+周期を$10\,\mathrm{s}$とした．
+プラントの$x$軸および$y$軸まわりの慣性モーメントは，
+\ref{subsec:ekmec_nominal_model}項と同様に
+$j_x=j_y=0.2\,\mathrm{kg\,m^2}$とした．
+サンプリング間隔は$0.025\,\mathrm{s}$である．
+
+KMECおよびLKMECの補償ゲインは，
+同定した線形モデルの可制御部分に対して
+離散時間LQRを適用して求めた．
+両条件における状態重みは，
+角速度に対応する3成分を$0.5$，
+その他の成分を$1$とした．
+一方，入力重み行列はKMECで$R=95I_4$，
+LKMECで$R=10I_4$とした．
+したがって，両条件の比較には，
+同定モデルと入力重みの両方の違いが含まれる．
+
+% 【添削】2492–2517 ★「補償入力経路の出力」が Δu_K、外乱を加えた信号、飽和後の入力のどれかを定義する。実装に沿った加算点を図示する。推定位置の生成方法と真値を用いなかった理由を書く。「飛行フェーズが連続する区間」→「離陸後，円軌道の追従を開始した時刻を7 sとし，通常条件では7 s以上47 s未満を評価区間とした．」
+飛行区間では，補償入力$\Delta\bm{u}$を記録した．
+この値は式\eqref{eq:ekmec_input_vector}に対応する
+推力方向の入力と3軸まわりのトルク入力から構成される．
+
+\subsection{評価方法}
+\label{subsec:ekmec_circle_evaluation}
+
+位置追従誤差の評価には，目標位置
+$\bm{p}_{\mathrm{ref}}[k]$と推定位置
+$\hat{\bm{p}}[k]$を用いた．
+評価対象の$N$点に対する3次元位置RMSEを
+\begin{equation}
+    \mathrm{RMSE}_{p}
+    =
+    \sqrt{
+        \frac{1}{N}
+        \sum_{k=1}^{N}
+        \left\|
+            \hat{\bm{p}}[k]-\bm{p}_{\mathrm{ref}}[k]
+        \right\|_2^2
+    }
+    \label{eq:ekmec_circle_position_rmse}
+\end{equation}
+と定義する．
+
+評価には，離陸後に飛行フェーズが連続する区間を用いた．
+% 【添削】2518–2536 1周目は機体が円周に達する前を含むため「目標軌道の第1周期」が正確。「通常条件の3試行」→「通常条件では，各手法を1回ずつ評価した．」同一手法の3反復と誤解させない。「軌道が現れている」→「機体は円の中心付近から円周に向かい，その後，円周に沿って飛行した．」
+通常条件の3試行では，
+$7.000$--$46.975\,\mathrm{s}$の$1600$点を評価した．
+この区間は目標円軌道の4周期分に相当する．
+
+また，飛行開始直後の応答と，
+その後の周回中の応答を確認するため，
+各周期の$400$点に対しても
+式\eqref{eq:ekmec_circle_position_rmse}を計算した．
+
+\subsection{通常条件における軌道追従結果}
+\label{subsec:ekmec_circle_result}
+
+{\red
+Fig.~\ref{fig:normal_paths}に，HL，KMECおよびLKMECの推定軌道を
+共通の目標軌道に重ねて示す．
+同図(a)では，いずれの条件でも推定軌道は
+目標高度$z=1\,\mathrm{m}$付近にある．
+同図(b)には，円の中心付近から円周に向かう飛行開始直後の軌道と，
+その後の周回軌道が現れている．\par}
+
+\begin{figure}[htbp]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \begin{subfigure}[b]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{image/EKMEC_ELKMEC/normal_20261119/figures/01_trajectory_3D.pdf}
+        \caption{Three-dimensional trajectories}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{image/EKMEC_ELKMEC/normal_20261119/figures/02_trajectory_xy.pdf}
+        \caption{Trajectories in the $xy$ plane}
+    \end{subfigure}
+    \caption{Reference and estimated trajectories under normal conditions}
+    \label{fig:normal_paths}
+\end{figure}
+
+% 【添削】2555–2599 平面図が直前の小図(b)とどう異なるか示す。同じ情報なら統合。「LKMECはKMECより…小さく」は主語が不正確。表示値からは「LKMECの位置RMSEはKMECより6.18 mm小さく，HLより0.23 mm大きかった．」原稿の6.19 mmと0.22 mmが丸め前の差なら原数値を優先し注記する。
+各条件の水平面軌道を
+Fig.~\ref{fig:ekmec_circle_xy}に示す．
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]
+    {image/EKMEC_ELKMEC/flight_xy.png}
+    \caption[Horizontal trajectories under the three control conditions]{Horizontal trajectories under the three control conditions (solid: estimated, dashed: reference; common axis ranges and scale)}
+    \label{fig:ekmec_circle_xy}
+\end{figure}
+
+Table~\ref{tab:ekmec_circle_rmse}に，
+飛行区間全体および各周回における
+3次元位置RMSEを示す．
+
+\begin{table}[htbp]
+    \centering
+    \caption{Three-dimensional position RMSE for the circular trajectory}
+    \label{tab:ekmec_circle_rmse}
+    \begin{tabular}{lccccc}
+        \hline
+        Condition
+        & All four laps
+        & Lap 1
+        & Lap 2
+        & Lap 3
+        & Lap 4 \\
+        & [m] & [m] & [m] & [m] & [m] \\
+        \hline
+        HL
+        & 0.16338 & 0.32103 & 0.05132 & 0.02868 & 0.01603 \\
+        KMEC
+        & 0.16979 & 0.32654 & 0.07112 & 0.04647 & 0.03840 \\
+        LKMEC
+        & 0.16361 & 0.32117 & 0.05234 & 0.02988 & 0.01696 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+飛行区間全体の位置RMSEは，
+HLが$0.16338\,\mathrm{m}$，
+KMECが$0.16979\,\mathrm{m}$，
+LKMECが$0.16361\,\mathrm{m}$であった．
+LKMECはKMECより約$0.00619\,\mathrm{m}$小さく，
+HLより約$0.00022\,\mathrm{m}$大きかった．
+
+% 【添削】2601–2615 「1周目に含まれる割合」→「全4周期の位置誤差の二乗和のうち，第1周期が占める割合は92.5～96.5％であった．」第1周期全体と進入区間の寄与は同じではない。「周回後半」→「第4周期」。第2～4周期をまとめても比較する。下に再計算例を示す。
+各条件において，1周目のRMSEは2周目以降より大きかった．
+飛行開始時の推定位置は円の中心付近であり，
+目標位置は円周上にあるため，
+開始時には両者に約$1\,\mathrm{m}$のずれが存在した．
+位置誤差の二乗和のうち，
+1周目に含まれる割合は各条件で約$92.5$--$96.5\,\%$であった．
+このため，飛行区間全体のRMSEには，
+円軌道への進入時の誤差が大きく反映されている．
+
+4周目のRMSEは，
+HLが$0.01603\,\mathrm{m}$，
+KMECが$0.03840\,\mathrm{m}$，
+LKMECが$0.01696\,\mathrm{m}$であった．
+本条件では，周回後半のLKMECの位置誤差はHLに近く，
+KMECでは両者より大きかった．
+
+{\red
+% 【添削】2618–2630 「縦軸の範囲が異なる」は作図上の注意。軸を揃えるか拡大図を設ける。「出力の絶対値の最大値」→「ヨー軸の補償トルクの最大絶対値」。同じ信号と確認できる場合に限る。0.100で飽和したかも確認する。
+次に，通常条件における制御入力と補償入力経路の出力を比較する．
+Fig.~\ref{fig:normal_thrust}に推力，
+Fig.~\ref{fig:normal_roll}，Fig.~\ref{fig:normal_pitch}および
+Fig.~\ref{fig:normal_yaw}に，それぞれロール，ピッチおよびヨー軸まわりの
+トルクの時間応答を示す．
+\par}
+
+{\red
+Fig.~\ref{fig:normal_roll}およびFig.~\ref{fig:normal_pitch}では，
+HLとLKMECのトルクの振幅は周回とともに小さくなった．
+また，Fig.~\ref{fig:normal_yaw}では条件によって縦軸の範囲が異なる．
+ヨー軸まわりの補償入力経路の出力の絶対値の最大値は，
+KMECで$0.100\,\mathrm{N\,m}$，LKMECで$0.00363\,\mathrm{N\,m}$であった．\par}
+
+\clearpage
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=\linewidth,height=0.405\textheight,keepaspectratio]{image/EKMEC_ELKMEC/normal_20261119/figures/03_input_thrust.pdf}
+    \caption[Thrust and compensation channel output under normal conditions]{Thrust and compensation channel output under normal conditions (top to bottom: HL, KMEC, LKMEC; solid: input, dashed: compensation output, zero for HL; time from the start of the flight phase)}
+    \label{fig:normal_thrust}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=\linewidth,height=0.405\textheight,keepaspectratio]{image/EKMEC_ELKMEC/normal_20261119/figures/04_input_roll.pdf}
+    \caption[Roll torque and compensation channel output under normal conditions]{Roll torque and compensation channel output under normal conditions (top to bottom: HL, KMEC, LKMEC; solid: input, dashed: compensation output, zero for HL; time from the start of the flight phase)}
+    \label{fig:normal_roll}
+\end{figure}
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=\linewidth,height=0.405\textheight,keepaspectratio]{image/EKMEC_ELKMEC/normal_20261119/figures/05_input_pitch.pdf}
+    \caption[Pitch torque and compensation channel output under normal conditions]{Pitch torque and compensation channel output under normal conditions (top to bottom: HL, KMEC, LKMEC; solid: input, dashed: compensation output, zero for HL; time from the start of the flight phase)}
+    \label{fig:normal_pitch}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=\linewidth,height=0.405\textheight,keepaspectratio]{image/EKMEC_ELKMEC/normal_20261119/figures/06_input_yaw.pdf}
+    \caption[Yaw torque and compensation channel output under normal conditions]{Yaw torque and compensation channel output under normal conditions (top to bottom: HL, KMEC, LKMEC; solid: input, dashed: compensation output, zero for HL; time from the start of the flight phase)}
+    \label{fig:normal_yaw}
+\end{figure}
+\clearpage
+
+\label{subsec:ekmec_disturbance_result}
+
+% 【添削】2667–2696 ★通常条件の小節のまま外乱を扱っている。小節を分ける。「外乱条件Aの具体的な印加条件は不明」は語尾を変えて解消できない。実行設定を復元し、困難なら再試行する。復元不能なら参考結果に分離する。「1600点を評価できた」→「HLとLKMECについては，4周期分の1600点から位置RMSEを算出した．」697点の値を同列に置かない。y 最小値だけを挙げる理由がなければ削除。
+次に，外乱を与えた場合（外乱条件A）の円軌道追従結果を確認した．
+各条件の水平面軌道を
+Fig.~\ref{fig:ekmec_disturbance_xy}に示す．
+なお，外乱条件Aの具体的な印加条件は不明である．
+% 要確認: 外乱条件Aの波形・大きさ・印加区間を記入する
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]
+    {image/EKMEC_ELKMEC/flight_xy_disturbance_20261119.png}
+    \caption[Horizontal trajectories in the trials with disturbance]{Horizontal trajectories in the trials with disturbance (same scale as the normal condition; part of the KMEC trajectory lies below the plotted range)}
+    \label{fig:ekmec_disturbance_xy}
+\end{figure}
+
+HLおよびLKMECの記録では，
+飛行区間$7.000$--$46.975\,\mathrm{s}$の
+$1600$点を評価できた．
+この区間の3次元位置RMSEは，
+HLが$0.18341\,\mathrm{m}$，
+LKMECが$0.18445\,\mathrm{m}$であった．
+
+% 【添削】2688–2691 ★「発散判定により応答の発散が確認された」は循環した説明。Aでは補償入力、Bでは制御入力、さらに「超え」と「以上」が異なる。監視信号、成分、単位、絶対値の有無、不等号、停止処理をコードで確認する。推力 N とトルク N m に単位なしの20を共用しない。有限時刻の閾値到達と数学的な発散を区別する。
+外乱を与えたKMECのログでは，
+飛行区間の終端である$24.400\,\mathrm{s}$付近において，
+補償入力の一部が$20$を超え，
+発散判定により応答の発散が確認された．
+記録された$7.000$--$24.400\,\mathrm{s}$の
+$697$点に対する位置RMSEは$0.31184\,\mathrm{m}$であった．
+ただし，この値は評価区間が異なるため，
+4周期分のRMSEとは直接比較できない．
+記録中の$y$座標の最小値は約$-1.245\,\mathrm{m}$であった．
+
+\clearpage
+{\red
+% 【添削】2700–2709 「続いて，次の外乱条件」「3条件の記録が重なる区間では」は後付けに読める。方法節に「外乱条件Bでは，7 sから37 sまで，推力と3軸のトルクにスイープ信号を加えた．立上り・立下り時間は各2 sとした．」と書く。倍率1の基準振幅、周波数、位相、加算点を示す。同定時と印加時間が異なるため波形の同一性を仮定しない。
+続いて，次の外乱条件（外乱条件B）で行った3試行を比較する．
+外乱はスイープ波形で，倍率は$1$，
+印加区間は$7$--$37\,\mathrm{s}$，ランプ時間は$2\,\mathrm{s}$である．
+3条件の記録が重なる区間では，推力及び3軸まわりのトルクに
+同一の外乱を加えた．\par}
+
+{\red
+Fig.~\ref{fig:scale_paths}に，この3試行の推定軌道と目標軌道を示す．
+HLおよびLKMECでは円周に沿って飛行したのに対し，
+KMECでは円軌道への進入中に記録が終了した．
+\par}
+
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \begin{subfigure}[b]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{image/EKMEC_ELKMEC/disturbance_scale1/figures/trajectory_3d.pdf}
+        \caption{Three-dimensional trajectories}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{image/EKMEC_ELKMEC/disturbance_scale1/figures/trajectory_xy.pdf}
+        \caption{Trajectories in the $xy$ plane}
+    \end{subfigure}
+    \caption[Reference and estimated trajectories with disturbance at scale 1]{Reference and estimated trajectories with disturbance at scale 1 (circle: last recorded point of KMEC)}
+    \label{fig:scale_paths}
+\end{figure}
+
+{\red
+% 【添削】2730–2769 「差は約0.00041 m」では方向が不明。「最初の120点の位置RMSEは，HLで0.57180 m，LKMECで0.57221 m，KMECで0.63517 mであった．」時刻9.975 sでロールトルク指令値が80.18 N mに達した事実と終了原因を別々に書く。実トルクか飽和前の指令かを明示する。表の横線には「評価区間未完了」の注を付ける。
+Table~\ref{tab:scale_rmse}に，式\eqref{eq:ekmec_circle_position_rmse}による
+3次元位置RMSEを示す．
+3条件に共通する$7.000$--$9.975\,\mathrm{s}$の$120$点では，
+HLとLKMECの差は約$0.00041\,\mathrm{m}$であり，KMECは両者より大きかった．
+この区間は1周目の途中までに限られる．
+4周分の$1600$点を記録したHLとLKMECについても，
+LKMECの位置RMSEはHLを下回らなかった．\par}
+
+\begin{table}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \caption{Three-dimensional position RMSE with disturbance at scale 1}
+    \label{tab:scale_rmse}
+    \color{red}
+    \begin{tabular}{lcc}
+        \hline
+        Condition & $7.000$--$9.975\,\mathrm{s}$ & $7.000$--$46.975\,\mathrm{s}$ \\
+                  & $120$ samples [m] & $1600$ samples [m] \\
+        \hline
+        HL    & 0.57180 & 0.16131 \\
+        KMEC  & 0.63517 & --- \\
+        LKMEC & 0.57221 & 0.16142 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\clearpage
+{\red
+Fig.~\ref{fig:scale_thrust}に推力，Fig.~\ref{fig:scale_roll}，
+Fig.~\ref{fig:scale_pitch}およびFig.~\ref{fig:scale_yaw}に
+ロール，ピッチおよびヨー軸まわりのトルクをそれぞれ示す．
+\par}
+
+{\red
+Fig.~\ref{fig:scale_roll}の右列に示すように，KMECでは
+記録の最終時刻にロール軸まわりの制御入力が
+約$80.18\,\mathrm{N\,m}$に達した．
+制御入力のいずれかの成分の絶対値が初めて$20$以上となり，
+発散判定条件を満たしたのは，時刻$9.975\,\mathrm{s}$
+（飛行開始から$2.975\,\mathrm{s}$後）であった．\par}
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=0.96\linewidth]{image/EKMEC_ELKMEC/disturbance_scale1/figures/input_thrust.pdf}
+    \caption[Thrust and compensation signal (scale 1)]{Thrust and compensation signal (scale 1) (solid: control input before disturbance, dashed: compensation output; left: enlarged view during laps, right: first 3\,s at full range; common axes across conditions)}
+    \label{fig:scale_thrust}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=0.96\linewidth]{image/EKMEC_ELKMEC/disturbance_scale1/figures/input_roll.pdf}
+    \caption[Roll torque and compensation signal (scale 1)]{Roll torque and compensation signal (scale 1) (solid: control input before disturbance, dashed: compensation output; left: enlarged view during laps, right: first 3\,s at full range; common axes across conditions)}
+    \label{fig:scale_roll}
+\end{figure}
+\clearpage
+
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=0.96\linewidth]{image/EKMEC_ELKMEC/disturbance_scale1/figures/input_pitch.pdf}
+    \caption[Pitch torque and compensation signal (scale 1)]{Pitch torque and compensation signal (scale 1) (solid: control input before disturbance, dashed: compensation output; left: enlarged view during laps, right: first 3\,s at full range; common axes across conditions)}
+    \label{fig:scale_pitch}
+\end{figure}
+\begin{figure}[H]
+    \centering
+    \captionsetup{labelfont={color=red},textfont={color=red}}
+    \includegraphics[width=0.96\linewidth]{image/EKMEC_ELKMEC/disturbance_scale1/figures/input_yaw.pdf}
+    \caption[Yaw torque and compensation signal (scale 1)]{Yaw torque and compensation signal (scale 1) (solid: control input before disturbance, dashed: compensation output; left: enlarged view during laps, right: first 3\,s at full range; common axes across conditions)}
+    \label{fig:scale_yaw}
+\end{figure}
+\clearpage
+
+% 【添削】2802–2838 「外乱と…個別に記録されている」→「条件Bでは，外乱と補償入力を別々に記録した．」自分で行った場合のみ使う。80.18と81.18 N mの関係は符号、基本入力、外乱、飽和を含む信号定義で説明する。AとBで異なる量なら同じ凡例を使わない。
+\subsection{補償入力経路の出力}
+\label{subsec:ekmec_compensation_input_result}
+
+{\red
+Fig.~\ref{fig:ekmec_compensation_input}に，KMECおよびLKMECの
+補償入力経路の出力を示す．
+上段は通常条件，下段は外乱条件Aの結果である．\par}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]
+    {image/EKMEC_ELKMEC/compensation_inputs_20261119.png}
+    \caption[Recorded outputs of the compensation input channel]{Recorded outputs of the compensation input channel (top: Set 1, normal condition; bottom: Set 2, disturbance condition A; left axis: thrust, right axis: torques; axis ranges differ between panels)}
+    \label{fig:ekmec_compensation_input}
+\end{figure}
+
+{\red
+通常条件では，推力および3軸まわりのトルクのいずれについても，
+飛行区間全体における補償入力の絶対値の最大値は，
+LKMECの方がKMECより小さかった．
+例えば，Fig.~\ref{fig:normal_roll}の破線で示したロール軸まわりの
+成分では，KMECで$0.287\,\mathrm{N\,m}$，
+LKMECで$0.00261\,\mathrm{N\,m}$であった．\par}
+
+{\red
+外乱条件Aでは，KMECの記録終了時刻$24.400\,\mathrm{s}$付近で
+補償入力経路の出力が急増した．
+LKMECには周期的な変動が見られる．\par}
+% 要確認: 外乱条件Aのdelta_uに含まれる信号の内訳を確認する
+
+{\red
+これに対し，Fig.~\ref{fig:scale_thrust}からFig.~\ref{fig:scale_yaw}に示した
+外乱条件Bの試行では，外乱と補償入力経路の出力が個別に記録されている．
+Fig.~\ref{fig:scale_roll}の右列において，開始から$2.975\,\mathrm{s}$後の
+KMECのロール軸まわりの制御入力は$80.18\,\mathrm{N\,m}$，
+補償入力経路の出力は$81.18\,\mathrm{N\,m}$であった．
+この試行の発散判定には，実線で示した制御入力を用いている．\par}
+
+\clearpage
+\subsection{考察}
+\label{subsec:ekmec_simulation_discussion}
+
+{\red
+% 【添削】2845–2878 表の再掲を減らす。第4周期だけを選んだ理由を示すか、第2～4周期も評価する。「本研究の飛行記録から」→「本章で評価したのは有限時間のシミュレーション応答であり，補償器を含む非線形閉ループ系の安定性は別途解析する必要がある．」
+Table~\ref{tab:ekmec_circle_rmse}に示した通常条件では，
+4周分の位置RMSEはHLで最も小さく，KMECで最も大きかった．
+全区間の位置誤差の二乗和のうち，1周目の割合は
+約$92.5$--$96.5\,\%$であり，円軌道への進入時の誤差の影響が大きい．
+そこで，進入時を含まない4周目に着目すると，
+HLとLKMECの位置RMSEの差は$0.001\,\mathrm{m}$未満であり，
+KMECの値は両者の2倍を超えた．
+通常条件では，補償器を用いたいずれの手法でも，
+4周分および4周目の位置RMSEはHLを下回らなかった．\par}
+
+{\red
+外乱を与えた場合，KMECの記録は外乱条件Aでは$24.400\,\mathrm{s}$，
+外乱条件Bでは$9.975\,\mathrm{s}$で終了した．
+両試行とも記録終了付近で補償入力経路の出力が増大した．
+ただし，外乱条件Aの印加条件は不明であり，
+発散の原因や終了時刻の差の要因は特定できない．\par}
+
+{\red
+Table~\ref{tab:scale_rmse}に示すように，外乱条件Bの試行では，
+3条件に共通する$120$点での位置RMSEはKMECが最も大きかった．
+ただし，この区間は円軌道への進入中に限られ，
+周回中の追従性能を3条件で比較することはできない．
+4周分の記録が得られたHLとLKMECを比較すると，
+外乱条件Aではそれぞれ$0.18341\,\mathrm{m}$と$0.18445\,\mathrm{m}$，
+外乱条件Bの試行ではそれぞれ$0.16131\,\mathrm{m}$と$0.16142\,\mathrm{m}$であった．
+いずれの試行でも，HLに対するLKMECの位置RMSEの低減は確認されなかった．\par}
+
+{\red
+通常条件のKMECとLKMECでは，\ref{subsec:ekmec_circle_conditions}項に示したように，
+同定モデルに加えてLQRの入力重みも異なる．
+したがって，補償入力の大きさや追従結果の差を
+リアプノフ安定性制約のみに帰することはできない．
+また，本研究の飛行記録から補償器を含む閉ループ系の安定性を
+一般に結論付けることはできない．\par}
+
+% 【添削】2880–2937 ★追従誤差を分解した箇所は本稿の考察の中心。先に評価方法で定義し、ここで結果と結び付ける。「リファレンス」→「目標位置」。a=推定位置−ノミナル位置，b=ノミナル位置−目標位置 とすると ‖a+b‖²=‖a‖²+‖b‖²+2aᵀb。両者の方向にも依存する。ノミナル位置が残っていれば a のRMSEを今回の結果に加える。観測量の単位が混在するので e の比較は成分別または重みを明記して行う。
+KMECおよびLKMECでは，
+プラントとノミナルモデルの観測量空間における誤差
+\begin{equation}
+    \bm{e}[k]
+    =
+    \bm{z}_p[k]-\bm{z}_n[k]
+    \label{eq:ekmec_discussion_error}
+\end{equation}
+のダイナミクスを，
+補償入力経路への励起入力を用いて同定している．
+その同定結果に対して離散時間LQRを適用し，
+補償ゲインを設計している．
+したがって，補償器が直接抑制しようとしている対象は，
+観測量空間におけるプラントとノミナルモデルの出力の差であり，
+リファレンスとプラントの位置誤差そのものではない．
+
+本シミュレーションで用いた位置RMSEは，
+プラントの推定位置と目標位置の差に基づく，
+制御系全体の追従性能の指標である．
+一方，この指標だけでは，
+補償対象であるプラントとノミナルモデルの差が
+どの程度抑制されたかを直接評価できない．
+プラントの推定位置を$\hat{\bm{p}}[k]$，
+ノミナルモデルの位置を$\bm{p}_n[k]$，
+目標位置を$\bm{p}_{\mathrm{ref}}[k]$とすると，
+追従誤差は
+\begin{equation}
+    \hat{\bm{p}}[k]-\bm{p}_{\mathrm{ref}}[k]
+    =
+    \left(
+        \hat{\bm{p}}[k]-\bm{p}_n[k]
+    \right)
+    +
+    \left(
+        \bm{p}_n[k]-\bm{p}_{\mathrm{ref}}[k]
+    \right)
+    \label{eq:ekmec_discussion_error_decomposition}
+\end{equation}
+と分解できる．
+第1項はプラントとノミナルモデルの位置差，
+第2項はノミナルモデルと目標位置の差を表す．
+したがって，第1項に対応するモデル間誤差が減少しても，
+第2項の影響が大きければ，
+プラントの追従誤差が減少するとは限らない．
+
+{\red
+本章で比較した位置RMSEは式\eqref{eq:ekmec_discussion_error_decomposition}の
+左辺に基づく．補償入力経路の出力は各成分について確認したが，
+右辺第1項の大きさや式\eqref{eq:ekmec_discussion_error}の
+観測量空間における誤差を3条件で直接比較していない．
+このため，位置RMSEと補償入力の大きさだけから，
+モデル間誤差の抑制効果は判断できない．\par}
+
+{\red
+今後は，外乱の印加条件と評価区間を揃え，
+プラントとノミナルモデル間の3次元位置RMSEおよび
+$\bm{e}[k]$の時間応答を，目標位置に対する追従誤差と併せて比較し，
+モデル間誤差の低減が軌道追従性能の向上に寄与するかを検証する必要がある．\par}
+
+\chapter{結言}
+\section{結論}
+{\red
+% 【添削】2942–2954 「定数項に対応する」は第4章で確認できた場合に限る。モデルの固有値、補償器を含む系の追従誤差を別の文で述べる。第5章で比較した補償器名に統一する。
+本研究では，ドローンのモデル誤差補償性能の向上を目的として，
+補償ゲインの設計に用いるクープマン線形モデルの同定に
+リアプノフ安定性制約を導入した．
+第\ref{chapter:dorone_KL}章で飛行データから同定したモデルでは，
+KLの状態遷移行列に単位円外の固有値が存在した．
+一方，LYKLでは，定数項に対応する$\lambda=1$を除く
+すべての固有値が単位円内に位置した．
+
+第\ref{chap:KLvsLYKL_Sim}章のシミュレーションでは，
+4種類の目標軌道すべてで，各軸の位置RMSEの和は
+KLを用いた場合よりもLYKLを用いた場合の方が小さかった．
+ただし，サドル軌道の$z$方向とレムニスケート軌道の$y$方向では
+RMSEが増加した（Table~\ref{tab:rmse_comparison}）．
+
+% 【添削】2956–2972 ★「KMECは…発散判定条件を満たし」はAの判定根拠が確認できるまで保留。「位置追従性能の向上は確認できなかった」には比較対象HLと第6章の条件を必ず付ける。第5章の対KMECの結果と矛盾させない。差が小さいことは等価性の証明ではない。
+第\ref{chap:ekmec_simulation}章では，プラントとノミナルモデルの
+誤差系を直接同定し，円軌道に対する3次元位置RMSEを比較した．
+通常条件の4周分の値は，HLで$0.16338\,\mathrm{m}$，
+KMECで$0.16979\,\mathrm{m}$，LKMECで$0.16361\,\mathrm{m}$であった．
+外乱を与えた2組の試行では，いずれもKMECは飛行途中で発散判定条件を満たし，
+HLとLKMECでは4周分の記録が得られた．
+外乱条件Bの試行では，3条件に共通する$120$点での位置RMSEは
+KMECが最も大きかった．ただし，この区間は円軌道への進入中に限られ，
+3条件での周回中の追従性能は比較できなかった．
+通常条件と両外乱条件のいずれでも，LKMECの4周分の位置RMSEは
+HLを下回らなかった．
+
+以上より，本研究の同定結果では安定性制約による固有値配置を確認したが，
+誤差系に基づく補償器を用いても，HL単独の場合に比べて
+位置追従性能の向上は確認できなかった．
+また，目標位置に対する追従誤差だけから，プラントとノミナルモデルの
+間の誤差がどの程度抑制されたかは判断できない．\par}
+
+\clearpage
+% 【添削】2975–2998 優先順位は①モデル間誤差の直接評価、②入力重みを合わせた比較、③外乱条件と判定基準の統一、④実機検証。現データから計算できる第2～4周期の集計は今後の課題から外して本文に移す。
+\section{今後の課題}
+{\red
+通常条件ではKMECとLKMECでLQRの入力重みが異なったため，
+今後は入力重みを揃えて安定性制約の有無による差を調べる．
+同一のデータセットと観測量を用いて制約の有無だけを変えたモデルを同定し，
+同じ設計条件で補償ゲインを求める．
+
+外乱を与える場合は，波形，倍率および印加区間を揃え，飛行の継続可否と，
+共通の記録区間における追従誤差を分けて評価する必要がある．
+
+また，通常条件では全区間の位置誤差の二乗和のうち，
+1周目の占める割合が大きかった．
+このため，円軌道への進入を含む1周目と2周目以降を分けて比較する．
+
+さらに，式\eqref{eq:ekmec_discussion_error_decomposition}に基づき，
+プラントとノミナルモデルの位置差と，ノミナルモデルと目標位置の差を
+個別に評価する．観測量空間の誤差と補償入力の時間応答も併せて調べ，
+モデル間誤差の低減が追従性能の向上に寄与するかを検証する．
+
+第\ref{chap:KLvsLYKL_Sim}章および第\ref{chap:ekmec_simulation}章で評価したのは
+シミュレーションにおける追従性能である．
+実機ドローンについても複数の目標軌道で飛行実験を行い，
+安定性制約の有無がモデル誤差の抑制と軌道追従性能に与える影響を
+それぞれ確認する必要がある．\par}
+
+% 【添削】3000–3027 「付録A 付録」と重なる場合は章題を「離散時間線形系の漸近安定性」とし、同名の節を省く。「離散時間に対する」→「離散時間系の」。「式…」の参照は eqref で括弧を統一。定理の一般論では V の連続性を明記するか、正定値二次形式に限定する。
+\appendix
+\chapter{付録}
+\section{離散時間線形システムにおけるリアプノフ安定性}
+
+本付録では，本研究で用いる状態係数行列 $A$ に対する
+安定性条件と漸近安定性との関係について，
+離散時間に対するリアプノフ安定性に基づいて説明する．
+
+行列$A$を用いて表される離散時間状態方程式として，
+次の自律離散時間線形システム
+\begin{align}
+    \bm{x}[k+1]=A\bm{x}[k]
+    \label{eq:discreate_LY_apend}
+\end{align}
+を考える．
+ここで，$\bm{x}=\bm{0}$ を平衡点とする．
+
+離散時間システムの安定性は，
+リアプノフ関数を用いて評価することができる\cite{Bof2018}．
+離散時間システムにおけるリアプノフ安定定理では，
+平衡点において0となり，それ以外の点で正となる正定値関数
+$V(\bm{x})$ が存在し，さらにシステムの軌道に沿った
+1ステップあたりの変化量が平衡点以外で負となる場合，
+その平衡点は漸近安定となる．
+
+そこで，式\ref{eq:discreate_LY_apend}で
+表される離散時間線形システムに対して，
+対称行列$P$を用いた二次形式
+\begin{align}
+    V(\bm{x})=\bm{x}^{\mathrm{T}}P\bm{x}
+    \label{eq:appendix_lyapunov_function}
+\end{align}
+をリアプノフ関数の候補とする．
+この形式により，リアプノフ関数の変化量を
+状態係数行列 $A$ と行列 $P$ による行列不等式として評価できる．
+
+% 【添削】3036–3121 「１ステップ」→「1ステップ」。変形の符号は整合する。短縮案「P≻0 とし，V(x)=xᵀPx とおく．仮定より，任意の x≠0 に対して V(Ax)<ρ̄²V(x)<V(x) が成り立つ．したがって原点は漸近安定である．」適用する A の範囲は第4章と揃える。
+$P>0$ であるとき，任意の $\bm{x}\neq\bm{0}$ に対して
+\begin{align}
+    V(\bm{x})>0
+\end{align}
+が成り立ち，また，
+\begin{align}
+    V(\bm{0})=0
+\end{align}
+である．
+したがって，$V(\bm{x})$ は原点において最小値をとる正定値関数となる．
+
+次に，システムの状態が1ステップ遷移したときのリアプノフ関数の変化を考える．
+$\bm{x}[k+1]=A\bm{x}[k]$ より，
+\begin{align}
+    V(\bm{x}[k+1])
+    &= \bm{x}[k+1]^{\mathrm{T}}P\bm{x}[k+1] \\
+    &= \bm{x}[k]^{\mathrm{T}}A^{\mathrm{T}}PA\bm{x}[k]
+\end{align}
+となる．
+したがって，リアプノフ関数の１ステップあたりの変化量は
+\begin{align}
+    \Delta V
+    &=V(\bm{x}[k+1])-V(\bm{x}[k])\\
+    &=\bm{x}[k]^{\mathrm{T}}
+    \left(A^{\mathrm{T}}PA-P\right)
+    \bm{x}[k]
+    \label{eq:appendix_delta_v}
+\end{align}
+と表される．
+
+ここで，本研究で用いる条件
+\begin{align}
+    P &> 0,
+    \label{eq:appendix_P_positive}\\
+    A^{\mathrm{T}}PA-\bar{\rho}^{2}P &< 0,
+    \qquad 0<\bar{\rho}<1
+    \label{eq:appendix_lyapunov_condition}
+\end{align}
+について考える．
+式\eqref{eq:appendix_lyapunov_condition}より，
+\begin{align}
+    A^{\mathrm{T}}PA-P
+    &=
+    \left(A^{\mathrm{T}}PA-\bar{\rho}^{2}P\right)
+    -\left(1-\bar{\rho}^{2}\right)P
+\end{align}
+と変形できる．
+
+ここで，$0<\bar{\rho}<1$ であるため
+\begin{align}
+    1-\bar{\rho}^{2}>0
+\end{align}
+であり，さらに $P>0$ であることから
+\begin{align}
+    -\left(1-\bar{\rho}^{2}\right)P<0
+\end{align}
+となる．
+また，式\eqref{eq:appendix_lyapunov_condition}より
+\begin{align}
+    A^{\mathrm{T}}PA-\bar{\rho}^{2}P<0
+\end{align}
+である．
+したがって，
+\begin{align}
+    A^{\mathrm{T}}PA-P<0
+\end{align}
+が得られる．
+
+これを式\eqref{eq:appendix_delta_v}に代入すると，
+任意の $\bm{x}[k]\neq\bm{0}$ に対して
+\begin{align}
+    \Delta V
+    =V(\bm{x}[k+1])-V(\bm{x}[k])<0
+\end{align}
+となる．
+以上より，$V(\bm{x})$ は正定値であり，
+かつシステムの軌道に沿って原点以外で厳密に減少するため，
+離散時間リアプノフ安定定理より平衡点 $\bm{x}=\bm{0}$ は
+漸近安定である．
+したがって，ある対称正定値行列 $P$ が存在し，
+\begin{align}
+    A^{\mathrm{T}}PA-\bar{\rho}^{2}P<0,
+    \qquad 0<\bar{\rho}<1
+\end{align}
+を満たすことは，状態係数行列 $A$ が表す内部ダイナミクスの
+漸近安定性を保証する条件となる．
+
+
+
+
+% 【添削】3126–3130 ★BibTeX用の bibliography と手書きの thebibliography を併用している。手書きに統一するなら bibliographystyle と bibliography の2行を外す。既存の bbl があると重複のおそれがある。
+\bibliographystyle{plain}
+\bibliography{Bibliography}
+
+\begin{thebibliography}{99}
+
+% 【添削】3131–3157 資料名、掲載主体、統計の基準年、URLのリンク先、実際の閲覧日を原典と照合する。概要資料から引用した場合は資料名と該当頁を明示する。
+  \bibitem{mlitAging2025}
+国土交通省.
+``社会資本の老朽化の現状と将来''.
+社会資本の老朽化対策情報ポータルサイト.
+\url{https://www.mlit.go.jp/sogoseisaku/maintenance/02research/02_01.html}
+（閲覧日：2026年8月3日）.
+
+\bibitem{mlitBridgeInspection2024}
+国土交通省道路局.
+``道路橋定期点検要領（技術的助言）''.
+2024年3月.
+\url{https://www.mlit.go.jp/road/sisaku/yobohozen/tenken/yobo7_1.pdf}
+（閲覧日：2026年8月3日）.
+
+\bibitem{mlitWhitePaper2025}
+国土交通省総合政策局政策課.
+``令和7年版国土交通白書 概要''.
+2025年.
+\url{https://www.mlit.go.jp/report/press/content/001895676.pdf}
+（閲覧日：2026年8月3日）.
+
+\bibitem{mlitInspectionCatalog2026}
+国土交通省道路局.
+``点検支援技術性能カタログ''.
+2026年3月.
+\url{https://www.mlit.go.jp/road/tech/pdf/gaiyou_r0803.pdf}
+（閲覧日：2026年8月3日）.
+
+% \bibitem{seisannenrei}
+% (2026, May. 6) 総務省：令和４年版　乗法通信白書(第一部特集) [Online].  
+% Available: \url{https://www.mlit.go.jp/sogoseisaku/gijyutu/content/001510876.pdf}
+
+
+% \bibitem{notohantou}
+% (2026, May. 6) 内閣府：能登半島地震におけるドローンの組織的活用と課題 [Online].  
+% Available: \url{https://www.bousai.go.jp/jishin/noto/taisaku_wg_02/pdf/siryo5_3.pdf}
+
+% \bibitem{mlitInfrastructure2024}
+% 国土交通省総合政策局社会資本整備政策課.
+% ``インフラの集約・再編等の推進に向けた【分野横断】事例集
+% ---様々なインフラ分野における先進事例の紹介---''.
+% 2024年11月.
+% \url{https://www.mlit.go.jp/sogoseisaku/infra/content/001843710.pdf}
+% （閲覧日：2026年8月3日）.
+
+\bibitem{kudou}
+% 【添削】3177–3215 工藤論文の題名は本文の用語に合わせて勝手に変えず、原題を確認する。引用符、著者名の空白、年、末尾の句点、頁範囲を統一。ASCCの「17-20」が開催日なら月を補う。本文で未引用の Okajima2023MEC はMECの説明に、Susuki2021Koopman は実際に依拠した箇所に引用するか文献欄から除く。
+工藤靖大. "クープマン線形化を用いたモデル誤差補償器の設計".  
+東京都市大学，学士論文，2026
+
+\bibitem{Dahdah2022}
+S. Dahdah and J. R. Forbes.
+``System Norm Regularization Methods for Koopman Operator Approximation.''
+Proceedings of the Royal Society A: Mathematical, Physical and Engineering Sciences,
+Vol.~478, No.~2265, Article No.~20220162, 2022.
+
+\bibitem{HL_sekiguchiT}
+Kazuma Sekiguchi, “Novel Control Method for Quadcopter
+-Hierarchical Linearization Approach- ” ASCC,
+17-20, pp. 1853-1858, 2017
+
+\bibitem{Susuki2022Control}
+薄 良彦.
+``クープマン作用素による非線形システムの制御''.
+計測と制御, Vol.~61, No.~2, pp.~133--138, 2022.
+
+\bibitem{Susuki2017Analysis}
+薄 良彦.
+``クープマン作用素による非線形ダイナミクスの解析''.
+システム/制御/情報, Vol.~61, No.~5, pp.~175--181, 2017.
+
+\bibitem{Susuki2021Koopman}
+薄 良彦.
+``非線形力学系のクープマン作用素---最近の研究から---''.
+システム/制御/情報, Vol.~65, No.~8, pp.~324--329, 2021.
+
+\bibitem{Okajima2023MEC}
+岡島 寛.
+``モデル誤差抑制補償器を用いた既存制御系のロバスト化''.
+計測と制御, Vol.~62, No.~3, pp.~168--175, 2023.
+
+\bibitem{Bof2018}
+N. Bof, R. Carli, and L. Schenato.
+``Lyapunov Theory for Discrete Time Systems.''
+Technical Report, Universit\`a degli Studi di Padova,
+arXiv:1809.05289, 2018.
+
+
+\end{thebibliography}
+
+
+
+% 【添削】3222 全体を通して「及び／および」「全て／すべて」「3次元／三次元」「状態係数行列／状態遷移行列」「修正Lyapunov／修正リアプノフ」を統一する。図表の英文見出しの大文字規則も揃える。赤字・青字指定、修正用コメント、不要な強制改ページは提出用PDFで確認する。
+\end{document}
